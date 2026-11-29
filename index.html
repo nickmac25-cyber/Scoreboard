@@ -1312,9 +1312,23 @@
 
         const oddsObj = comp.odds?.[0] || {};
         const totalLine = parseFloat(oddsObj.overUnder) || (sport === 'NHL' ? 6.0 : sport === 'MLB' ? 8.5 : 45.5);
-        const spreadVal = parseFloat(oddsObj.spread) || -2.5;
-        const spreadTeam = oddsObj.details ? oddsObj.details.split(' ')[0] : home.abbr;
-        const homeSpread = spreadTeam === home.abbr ? spreadVal : -spreadVal;
+        const rawSpread = parseFloat(oddsObj.spread);
+        let homeSpread = !isNaN(rawSpread) ? rawSpread : -2.5;
+        let spreadTeam = homeSpread <= 0 ? home.abbr : away.abbr;
+
+        if (oddsObj.details && typeof oddsObj.details === 'string') {
+          const parts = oddsObj.details.trim().split(/\s+/);
+          const detTeam = parts[0];
+          const detNum = parseFloat(parts[1]);
+          if (detTeam && !isNaN(detNum)) {
+            spreadTeam = detTeam;
+            if (teamAbbrMatches(detTeam, home.abbr)) {
+              homeSpread = detNum;
+            } else if (teamAbbrMatches(detTeam, away.abbr)) {
+              homeSpread = -detNum;
+            }
+          }
+        }
         const awaySpread = -homeSpread;
         const mlHome = oddsObj.homeTeamOdds?.moneyLine || (homeSpread < 0 ? -145 : +125);
         const mlAway = oddsObj.awayTeamOdds?.moneyLine || (homeSpread < 0 ? +125 : -145);
@@ -1410,7 +1424,19 @@
           const totalLine = parseFloat(item.overUnder);
           const spreadVal = parseFloat(item.spread);
           if (!isNaN(totalLine) && totalLine > 0) g.odds.total = totalLine;
-          if (!isNaN(spreadVal)) g.odds.spread = spreadVal;
+          if (!isNaN(spreadVal)) {
+            let resolvedHomeSpread = spreadVal;
+            if (item.details && typeof item.details === 'string') {
+              const parts = item.details.trim().split(/\s+/);
+              const detTeam = parts[0];
+              const detNum = parseFloat(parts[1]);
+              if (detTeam && !isNaN(detNum)) {
+                if (teamAbbrMatches(detTeam, g.home.abbr)) resolvedHomeSpread = detNum;
+                else if (teamAbbrMatches(detTeam, g.away.abbr)) resolvedHomeSpread = -detNum;
+              }
+            }
+            g.odds.spread = resolvedHomeSpread;
+          }
           const mlHome = item.homeTeamOdds?.moneyLine ?? g.odds.books.DK.mlHome;
           const mlAway = item.awayTeamOdds?.moneyLine ?? g.odds.books.DK.mlAway;
           const hSpd = g.odds.spread;
@@ -1715,14 +1741,24 @@
       if (Array.isArray(data.pickcenter) && data.pickcenter.length > 0) {
         const pc = data.pickcenter[0];
         const totalLine = parseFloat(pc.overUnder) || game.odds.total;
-        const spreadVal = parseFloat(pc.spread) ?? game.odds.spread;
+        const spreadVal = parseFloat(pc.spread);
+        let resolvedHomeSpread = !isNaN(spreadVal) ? spreadVal : game.odds.spread;
+        if (pc.details && typeof pc.details === 'string') {
+          const parts = pc.details.trim().split(/\s+/);
+          const detTeam = parts[0];
+          const detNum = parseFloat(parts[1]);
+          if (detTeam && !isNaN(detNum)) {
+            if (teamAbbrMatches(detTeam, game.home.abbr)) resolvedHomeSpread = detNum;
+            else if (teamAbbrMatches(detTeam, game.away.abbr)) resolvedHomeSpread = -detNum;
+          }
+        }
         const mlHome = pc.homeTeamOdds?.moneyLine ?? game.odds.books.DK.mlHome;
         const mlAway = pc.awayTeamOdds?.moneyLine ?? game.odds.books.DK.mlAway;
         game.odds.total = totalLine;
-        game.odds.spread = spreadVal;
-        game.odds.books.DK = { spreadAway: -spreadVal, spreadAwayOdds: -110, spreadHome: spreadVal, spreadHomeOdds: -110, total: totalLine, overOdds: -110, underOdds: -110, mlAway, mlHome };
-        game.odds.books.FD = { spreadAway: -spreadVal, spreadAwayOdds: -108, spreadHome: spreadVal, spreadHomeOdds: -112, total: totalLine, overOdds: -108, underOdds: -112, mlAway: mlAway > 0 ? mlAway + 4 : mlAway - 4, mlHome: mlHome > 0 ? mlHome + 4 : mlHome - 4 };
-        game.odds.books.MGM = { spreadAway: -spreadVal, spreadAwayOdds: -112, spreadHome: spreadVal, spreadHomeOdds: -108, total: totalLine, overOdds: -112, underOdds: -108, mlAway: mlAway > 0 ? mlAway - 2 : mlAway + 2, mlHome: mlHome > 0 ? mlHome - 2 : mlHome + 2 };
+        game.odds.spread = resolvedHomeSpread;
+        game.odds.books.DK = { spreadAway: -resolvedHomeSpread, spreadAwayOdds: -110, spreadHome: resolvedHomeSpread, spreadHomeOdds: -110, total: totalLine, overOdds: -110, underOdds: -110, mlAway, mlHome };
+        game.odds.books.FD = { spreadAway: -resolvedHomeSpread, spreadAwayOdds: -108, spreadHome: resolvedHomeSpread, spreadHomeOdds: -112, total: totalLine, overOdds: -108, underOdds: -112, mlAway: mlAway > 0 ? mlAway + 4 : mlAway - 4, mlHome: mlHome > 0 ? mlHome + 4 : mlHome - 4 };
+        game.odds.books.MGM = { spreadAway: -resolvedHomeSpread, spreadAwayOdds: -112, spreadHome: resolvedHomeSpread, spreadHomeOdds: -108, total: totalLine, overOdds: -112, underOdds: -108, mlAway: mlAway > 0 ? mlAway - 2 : mlAway + 2, mlHome: mlHome > 0 ? mlHome - 2 : mlHome + 2 };
       }
 
       game.props = deriveLivePlayerPropsFromGame(game);
