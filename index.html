@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>GamePlan</title>
+  <title>GamePlan — Live Sports Broadcast & Matchup Center</title>
 
   <!-- iOS Home Screen / PWA Meta Tags -->
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -40,42 +40,64 @@
   </script>
 
   <style>
-    * { -webkit-tap-highlight-color: transparent; }
+    * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
     body {
-      background-color: #0b0f17;
+      background-color: #070a10;
+      background-image:
+        radial-gradient(ellipse 80% 45% at 50% -10%, rgba(16, 185, 129, 0.08), transparent),
+        radial-gradient(ellipse 60% 40% at 85% 10%, rgba(59, 130, 246, 0.06), transparent);
       color: #f1f5f9;
       font-family: 'Inter', system-ui, -apple-system, sans-serif;
       padding-top: env(safe-area-inset-top);
-      padding-bottom: env(safe-area-inset-bottom);
+      padding-bottom: calc(env(safe-area-inset-bottom) + 4.5rem);
       overflow-x: hidden;
+    }
+    @media (min-width: 768px) {
+      body { padding-bottom: env(safe-area-inset-bottom); }
     }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
-    ::-webkit-scrollbar-track { background: #0b0f17; }
+    ::-webkit-scrollbar-track { background: #070a10; }
     ::-webkit-scrollbar-thumb { background: #243047; border-radius: 9999px; }
     @keyframes livePulse {
       0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.35; transform: scale(1.25); }
+      50% { opacity: 0.35; transform: scale(1.3); }
     }
     .live-dot { animation: livePulse 1.5s infinite ease-in-out; }
     .tabular-nums { font-variant-numeric: tabular-nums; }
+    .glass-panel {
+      background: rgba(14, 18, 26, 0.94);
+      backdrop-filter: blur(12px);
+    }
+    .broadcast-card {
+      background: #101520;
+      border-color: rgba(255, 255, 255, 0.08);
+      transition: transform 0.14s ease, border-color 0.16s ease, background-color 0.16s ease;
+    }
+    .broadcast-card:hover {
+      background: #141b29;
+      border-color: rgba(255, 255, 255, 0.16);
+    }
+    .broadcast-card:active {
+      transform: scale(0.994);
+    }
   </style>
 </head>
-<body class="min-h-screen bg-[#0b0f17] text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+<body class="min-h-screen bg-[#080b11] text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
 
   <!-- ==================== STICKY TOP HEADER & NAVIGATION ==================== -->
-  <header class="sticky top-0 z-30 bg-[#0b0f17]/95 backdrop-blur-md border-b border-[#1a2234]">
+  <header class="sticky top-0 z-30 bg-[#070a10]/90 backdrop-blur-xl border-b border-white/[0.07]">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
       <!-- Brand -->
       <div class="flex items-center gap-2.5 shrink-0">
-        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500 to-blue-600 flex items-center justify-center shadow-lg shadow-emerald-500/20">
-          <span class="font-black text-xs tracking-tighter text-white">GP</span>
+        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-400 via-teal-500 to-blue-600 flex items-center justify-center shadow-lg shadow-emerald-500/25 ring-1 ring-white/20">
+          <span class="font-black text-xs tracking-tighter text-slate-950">GP</span>
         </div>
         <div>
           <div class="flex items-center gap-1.5">
-            <h1 class="font-extrabold text-base sm:text-lg tracking-tight text-white leading-none">GamePlan</h1>
-            <span id="dataSourceBadge" class="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">LIVE + MODEL</span>
+            <h1 class="font-black text-base sm:text-lg tracking-tight text-white leading-none">GamePlan</h1>
+            <span id="dataSourceBadge" class="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">LIVE WIRE</span>
           </div>
           <p id="lastSyncText" class="text-[10px] text-slate-400 font-mono mt-0.5">Synced just now</p>
         </div>
@@ -86,41 +108,47 @@
 
       <!-- Right Controls -->
       <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-        <!-- Live Feed Status Pill -->
-        <div class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#121826] border border-[#1a2234] text-[11px] font-mono text-slate-300" title="100% Keyless ESPN Live Scores, Standings & Pickcenter Odds">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-          <span>ESPN LIVE</span>
-        </div>
+        <!-- Universal Search Trigger (⌘K / /) -->
+        <button onclick="openSearchModal()" class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#121826] hover:bg-[#1a2234] border border-white/[0.08] text-xs text-slate-400 hover:text-white transition" title="Search Teams, Players, Games & News (Press /)">
+          <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
+          <span class="hidden sm:inline text-[11px] font-medium">Search...</span>
+          <kbd class="hidden md:inline-block text-[9px] font-mono px-1.5 py-0.5 rounded bg-[#0b0f17] text-slate-400 border border-white/10">/</kbd>
+        </button>
 
-        <!-- View Mode Switcher: Board vs News vs Record -->
-        <div class="flex bg-[#121826] p-0.5 rounded-xl border border-[#1a2234]">
-          <button id="navScoreboardBtn" onclick="switchMainView('scoreboard')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold transition bg-emerald-500 text-slate-950 shadow">
-            Board
+        <!-- Desktop View Mode Switcher: Scores | Standings | News | Picks -->
+        <div class="hidden md:flex bg-[#121826] p-0.5 rounded-xl border border-white/[0.08]">
+          <button id="navScoreboardBtn" onclick="switchMainView('scoreboard')" class="px-3 py-1.5 rounded-lg text-xs font-extrabold transition bg-emerald-500 text-slate-950 shadow">
+            Scores
           </button>
-          <button id="navNewsBtn" onclick="switchMainView('news')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-300 hover:text-white transition">
+          <button id="navStandingsBtn" onclick="switchMainView('standings')" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-300 hover:text-white transition">
+            Standings
+          </button>
+          <button id="navNewsBtn" onclick="switchMainView('news')" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-300 hover:text-white transition">
             News
           </button>
-          <button id="navRecordBtn" onclick="switchMainView('record')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-300 hover:text-white transition flex items-center gap-1">
-            <span>Record</span>
+          <button id="navRecordBtn" onclick="switchMainView('record')" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-300 hover:text-white transition flex items-center gap-1">
+            <span>Picks</span>
             <span id="headerRecordPill" class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-[#1a2234] text-emerald-400">0-0</span>
           </button>
         </div>
 
         <!-- Density Toggle -->
-        <button id="densityToggleBtn" onclick="toggleDensityMode()" class="p-2 rounded-xl bg-[#121826] hover:bg-[#1a2234] border border-[#1a2234] text-slate-300 hover:text-white transition" title="Toggle Compact Scoreboard / Full Handicapping Mode">
-          <svg id="densityIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <button id="densityToggleBtn" onclick="toggleDensityMode()" class="p-2 rounded-xl bg-[#121826] hover:bg-[#1a2234] border border-white/[0.08] text-slate-300 hover:text-white transition" title="Toggle Compact Ticker / Matchup Breakdown Mode">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10" />
           </svg>
         </button>
 
         <!-- Manual Sync Button -->
-        <button id="syncBtn" onclick="syncAllData(true)" class="px-2.5 py-2 rounded-xl bg-[#121826] hover:bg-[#1a2234] border border-[#1a2234] text-xs font-bold text-slate-200 hover:text-emerald-400 transition flex items-center gap-1" title="Force Refresh Live Scores & Odds">
+        <button id="syncBtn" onclick="syncAllData(true)" class="px-2.5 py-2 rounded-xl bg-[#121826] hover:bg-[#1a2234] border border-white/[0.08] text-xs font-bold text-slate-200 hover:text-emerald-400 transition flex items-center gap-1" title="Force Refresh Live Scores & Standings">
           <span id="syncIcon" class="inline-block text-sm leading-none">⟳</span>
-          <span class="hidden md:inline">Sync</span>
+          <span class="hidden xl:inline">Sync</span>
         </button>
 
         <!-- Settings Button -->
-        <button onclick="openSettingsDrawer()" class="p-2 rounded-xl bg-[#121826] hover:bg-[#1a2234] border border-[#1a2234] text-slate-300 hover:text-white transition" title="Favorites & Feed Preferences">
+        <button onclick="openSettingsDrawer()" class="p-2 rounded-xl bg-[#121826] hover:bg-[#1a2234] border border-white/[0.08] text-slate-300 hover:text-white transition" title="Favorite Teams & Feed Settings">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
             <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -130,41 +158,41 @@
     </div>
 
     <!-- Mobile Favorite Teams Strip -->
-    <div id="mobileFavTicker" class="lg:hidden border-t border-[#1a2234]/70 bg-[#0d121d] px-3 py-1.5 flex items-center gap-2 overflow-x-auto no-scrollbar"></div>
+    <div id="mobileFavTicker" class="lg:hidden border-t border-white/[0.06] bg-[#0a0e17] px-3 py-1.5 flex items-center gap-2 overflow-x-auto no-scrollbar"></div>
 
-    <!-- Sport & Date Navigation Strip (Shown on Scoreboard View) -->
-    <div id="scoreboardSubNav" class="border-t border-[#1a2234] bg-[#0b0f17]">
+    <!-- Sport & Date Navigation Strip (Shown on Scores View) -->
+    <div id="scoreboardSubNav" class="border-t border-white/[0.06] bg-[#080b11]/95">
       <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2 flex flex-col gap-2">
-        <!-- Row 1: Sport Filter Tabs + Analytical Toggles -->
+        <!-- Row 1: Sport Filter Tabs + Matchup Toggles -->
         <div class="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
           <div class="flex items-center gap-1.5 shrink-0">
-            <button data-sport="ALL" onclick="setSportFilter('ALL')" class="sport-tab px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition bg-white text-slate-950">All Sports</button>
-            <button data-sport="MY_TEAMS" onclick="setSportFilter('MY_TEAMS')" class="sport-tab px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition bg-[#121826] text-amber-300 border border-amber-500/30 hover:bg-[#1a2234]">⭐ My Teams</button>
-            <button data-sport="LIVE" onclick="setSportFilter('LIVE')" class="sport-tab px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition bg-[#121826] text-rose-400 border border-rose-500/30 hover:bg-[#1a2234] flex items-center gap-1.5">
+            <button data-sport="ALL" onclick="setSportFilter('ALL')" class="sport-tab px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap transition bg-white text-slate-950">All Sports</button>
+            <button data-sport="MY_TEAMS" onclick="setSportFilter('MY_TEAMS')" class="sport-tab px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition bg-[#121826] text-amber-300 border border-amber-500/30 hover:bg-[#1a2234]">My Teams</button>
+            <button data-sport="LIVE" onclick="setSportFilter('LIVE')" class="sport-tab px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition bg-[#121826] text-rose-400 border border-rose-500/30 hover:bg-[#1a2234] flex items-center gap-1.5">
               <span class="w-1.5 h-1.5 rounded-full bg-rose-500 live-dot"></span>Live Now
             </button>
-            <button data-sport="NFL" onclick="setSportFilter('NFL')" class="sport-tab px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition bg-[#121826] text-slate-300 hover:bg-[#1a2234]">NFL</button>
-            <button data-sport="NHL" onclick="setSportFilter('NHL')" class="sport-tab px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition bg-[#121826] text-slate-300 hover:bg-[#1a2234]">NHL</button>
-            <button data-sport="NCAAF" onclick="setSportFilter('NCAAF')" class="sport-tab px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition bg-[#121826] text-slate-300 hover:bg-[#1a2234]">NCAAF</button>
-            <button data-sport="MLB" onclick="setSportFilter('MLB')" class="sport-tab px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition bg-[#121826] text-slate-300 hover:bg-[#1a2234]">MLB</button>
+            <button data-sport="NFL" onclick="setSportFilter('NFL')" class="sport-tab px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition bg-[#121826] text-slate-300 hover:bg-[#1a2234]">NFL</button>
+            <button data-sport="NHL" onclick="setSportFilter('NHL')" class="sport-tab px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition bg-[#121826] text-slate-300 hover:bg-[#1a2234]">NHL</button>
+            <button data-sport="NCAAF" onclick="setSportFilter('NCAAF')" class="sport-tab px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition bg-[#121826] text-slate-300 hover:bg-[#1a2234]">NCAAF</button>
+            <button data-sport="MLB" onclick="setSportFilter('MLB')" class="sport-tab px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition bg-[#121826] text-slate-300 hover:bg-[#1a2234]">MLB</button>
           </div>
 
           <div class="flex items-center gap-1.5 shrink-0">
-            <button id="toggleRecOnly" onclick="toggleFilterFlag('recOnly')" class="px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-[#121826] text-slate-400 border border-[#1a2234] hover:text-white transition whitespace-nowrap">
-              🎯 Plays Only
+            <button id="toggleMarqueeOnly" onclick="toggleFilterFlag('marqueeOnly')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#121826] text-slate-400 border border-white/[0.08] hover:text-white transition whitespace-nowrap">
+              Marquee Games
             </button>
-            <button id="toggleTop25" onclick="toggleFilterFlag('top25Only')" class="px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-[#121826] text-slate-400 border border-[#1a2234] hover:text-white transition whitespace-nowrap">
+            <button id="toggleTop25" onclick="toggleFilterFlag('top25Only')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#121826] text-slate-400 border border-white/[0.08] hover:text-white transition whitespace-nowrap">
               Top 25
             </button>
-            <button id="togglePowerConf" onclick="toggleFilterFlag('powerConfOnly')" class="px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-[#121826] text-slate-400 border border-[#1a2234] hover:text-white transition whitespace-nowrap">
+            <button id="togglePowerConf" onclick="toggleFilterFlag('powerConfOnly')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#121826] text-slate-400 border border-white/[0.08] hover:text-white transition whitespace-nowrap">
               Power Conf
             </button>
           </div>
         </div>
 
-        <!-- Row 2: Interactive ESPN-Style 8-Day Date Strip + Calendar Jump -->
+        <!-- Row 2: Interactive 8-Day Date Strip + Calendar Jump -->
         <div class="flex items-center overflow-x-auto no-scrollbar">
-          <div id="dateStripContainer" class="flex items-center bg-[#121826] p-1 rounded-xl border border-[#1a2234] gap-1 shrink-0"></div>
+          <div id="dateStripContainer" class="flex items-center bg-[#101520] p-1 rounded-xl border border-white/[0.08] gap-1 shrink-0"></div>
         </div>
       </div>
     </div>
@@ -173,17 +201,17 @@
   <!-- ==================== MAIN CONTENT CONTAINER ==================== -->
   <main class="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6">
 
-    <!-- VIEW 1: LIVE SCOREBOARD & HANDICAPPING BOARD -->
+    <!-- VIEW 1: LIVE SCOREBOARD & MATCHUP CENTER -->
     <section id="scoreboardView" class="space-y-6">
-      <div class="flex flex-wrap items-center justify-between gap-2 bg-[#121826] border border-[#1a2234] rounded-2xl px-4 py-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2 bg-[#101520] border border-white/[0.08] rounded-xl px-4 py-2.5">
         <div class="flex items-center gap-2 text-xs text-slate-300">
           <span id="modeIndicatorDot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
-          <span id="modeIndicatorLabel" class="font-bold text-white">Full Handicapping Mode</span>
-          <span class="text-slate-500">•</span>
+          <span id="modeIndicatorLabel" class="font-bold text-white">Matchup Breakdown View</span>
+          <span class="text-slate-600">•</span>
           <span id="slateCountLabel" class="font-mono text-slate-400">Loading slate...</span>
         </div>
         <div class="flex items-center gap-3 text-[11px]">
-          <button onclick="toggleDensityMode()" class="text-emerald-400 hover:text-emerald-300 font-semibold underline underline-offset-2">
+          <button onclick="toggleDensityMode()" class="text-slate-200 hover:text-emerald-400 font-semibold underline underline-offset-2">
             Switch to <span id="switchDensityText">Compact Scoreboard</span>
           </button>
           <button onclick="openSettingsDrawer()" class="text-slate-400 hover:text-white font-semibold">
@@ -192,15 +220,15 @@
         </div>
       </div>
 
-      <!-- ⭐ MY TEAMS SPOTLIGHT SECTION -->
+      <!-- MY TEAMS SPOTLIGHT SECTION -->
       <div id="myTeamsSpotlightSection" class="space-y-3">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
-            <span class="text-amber-400 text-base">⭐</span>
-            <h2 class="text-sm sm:text-base font-extrabold uppercase tracking-wider text-white">My Teams Spotlight</h2>
-            <span id="myTeamsCountBadge" class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">0</span>
+            <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+            <h2 class="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-slate-200">My Teams</h2>
+            <span id="myTeamsCountBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-[#161d2c] text-amber-300 border border-amber-500/25">0</span>
           </div>
-          <button onclick="openSettingsDrawer()" class="text-xs font-semibold text-amber-400 hover:text-amber-300">+ Pin Team</button>
+          <button onclick="openSettingsDrawer()" class="text-xs font-semibold text-slate-400 hover:text-white">+ Pin Team</button>
         </div>
         <div id="myTeamsGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4"></div>
       </div>
@@ -212,7 +240,7 @@
             <h2 id="mainBoardHeading" class="text-sm sm:text-base font-extrabold uppercase tracking-wider text-white">Live & Upcoming Slate</h2>
             <span id="mainBoardCountBadge" class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-[#1a2234] text-slate-300">0</span>
           </div>
-          <div class="text-[11px] text-slate-400 hidden sm:block">Tap any game card for Box Score, Telemetry & Player Props</div>
+          <div class="text-[11px] text-slate-400 hidden sm:block">Tap any game card for Box Score, Scoring Summary & Game Cast</div>
         </div>
 
         <div id="mainGamesGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4"></div>
@@ -221,13 +249,31 @@
         <div id="emptySlateState" class="hidden bg-[#121826] border border-[#1a2234] rounded-2xl p-8 text-center space-y-3">
           <div class="text-3xl">🏟️</div>
           <h3 class="text-base font-bold text-white">No Games Match Current Filters</h3>
-          <p class="text-xs text-slate-400 max-w-md mx-auto">Try switching to "All Sports" or "All" days, or disable "Plays Only" to inspect all live, upcoming, and final matchups.</p>
+          <p class="text-xs text-slate-400 max-w-md mx-auto">Try switching to "All Sports" or "All" days, or reset your active filters to view the full slate.</p>
           <button onclick="resetFilters()" class="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold hover:bg-emerald-400 transition">Reset All Filters</button>
         </div>
       </div>
     </section>
 
-    <!-- VIEW 2: LIVE SPORTS NEWS FEED -->
+    <!-- VIEW 2: LIVE LEAGUE STANDINGS -->
+    <section id="standingsView" class="hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-black text-white tracking-tight">🏆 League & Division Standings</h2>
+          <p class="text-xs text-slate-400">Live records, scoring averages, point differentials & current streaks</p>
+        </div>
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <button onclick="setStandingsSport('NFL')" data-stsport="NFL" class="st-sport-btn px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-500 text-slate-950 transition">NFL</button>
+          <button onclick="setStandingsSport('NHL')" data-stsport="NHL" class="st-sport-btn px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[#121826] text-slate-300 transition">NHL</button>
+          <button onclick="setStandingsSport('NCAAF')" data-stsport="NCAAF" class="st-sport-btn px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[#121826] text-slate-300 transition">NCAAF</button>
+          <button onclick="setStandingsSport('MLB')" data-stsport="MLB" class="st-sport-btn px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[#121826] text-slate-300 transition">MLB</button>
+        </div>
+      </div>
+
+      <div id="standingsContainer" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
+    </section>
+
+    <!-- VIEW 3: LIVE SPORTS NEWS FEED -->
     <section id="newsView" class="hidden space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -247,50 +293,50 @@
       <div id="newsFeedGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
     </section>
 
-    <!-- VIEW 3: MY RECORD & BANKROLL ANALYTICS -->
+    <!-- VIEW 4: MY PICK'EM & PREDICTIONS TRACKER -->
     <section id="recordView" class="hidden space-y-6">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 class="text-xl font-black text-white tracking-tight">My Record & Bankroll Tracker</h2>
-          <p class="text-xs text-slate-400">1 Unit = <span id="unitSizeDisplay" class="font-mono text-emerald-400 font-bold">$100</span> (Configurable in Settings)</p>
+          <h2 class="text-xl font-black text-white tracking-tight">🎯 My Game Predictions & Pick'em Record</h2>
+          <p class="text-xs text-slate-400">Track your winner picks, game pace predictions & player milestones across every sport</p>
         </div>
         <div class="flex items-center gap-2">
           <button onclick="openLogPlayModal()" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition shadow-lg shadow-emerald-500/20">
-            + Manual Play
+            + Add Prediction
           </button>
           <button onclick="switchMainView('scoreboard')" class="px-3.5 py-2 rounded-xl bg-[#121826] hover:bg-[#1a2234] border border-[#1a2234] text-xs font-bold text-slate-200 transition">
-            ← Back to Board
+            ← Back to Scores
           </button>
         </div>
       </div>
 
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div class="bg-[#121826] border border-[#1a2234] rounded-2xl p-4">
-          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Net Units</p>
-          <p id="kpiNetUnits" class="text-2xl sm:text-3xl font-black font-mono mt-1 text-emerald-400">+0.00u</p>
-          <p id="kpiPendingUnits" class="text-[11px] text-slate-400 font-mono mt-1">0.00u pending</p>
+          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Pick Accuracy</p>
+          <p id="kpiWinRate" class="text-2xl sm:text-3xl font-black font-mono mt-1 text-emerald-400">0.0%</p>
+          <p class="text-[11px] text-slate-400 mt-1">Graded predictions</p>
         </div>
         <div class="bg-[#121826] border border-[#1a2234] rounded-2xl p-4">
-          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Net Profit ($)</p>
-          <p id="kpiNetProfit" class="text-2xl sm:text-3xl font-black font-mono mt-1 text-emerald-400">$0</p>
-          <p id="kpiRoi" class="text-[11px] text-slate-400 font-mono mt-1">ROI: 0.0%</p>
-        </div>
-        <div class="bg-[#121826] border border-[#1a2234] rounded-2xl p-4">
-          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Win Rate</p>
-          <p id="kpiWinRate" class="text-2xl sm:text-3xl font-black font-mono mt-1 text-white">0.0%</p>
-          <p class="text-[11px] text-slate-400 mt-1">Settled decisions</p>
-        </div>
-        <div class="bg-[#121826] border border-[#1a2234] rounded-2xl p-4">
-          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Record (W-L-P)</p>
+          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Record (W-L-T)</p>
           <p id="kpiRecordWLP" class="text-2xl sm:text-3xl font-black font-mono mt-1 text-white">0-0-0</p>
-          <p id="kpiTotalBets" class="text-[11px] text-slate-400 mt-1">0 logged plays</p>
+          <p id="kpiTotalBets" class="text-[11px] text-slate-400 mt-1">0 total picks</p>
+        </div>
+        <div class="bg-[#121826] border border-[#1a2234] rounded-2xl p-4">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Confidence Points</p>
+          <p id="kpiNetUnits" class="text-2xl sm:text-3xl font-black font-mono mt-1 text-emerald-400">+0 pts</p>
+          <p id="kpiPendingUnits" class="text-[11px] text-slate-400 font-mono mt-1">0 active games</p>
+        </div>
+        <div class="bg-[#121826] border border-[#1a2234] rounded-2xl p-4">
+          <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Best Sport</p>
+          <p id="kpiBestSport" class="text-2xl sm:text-3xl font-black font-mono mt-1 text-amber-300">NFL</p>
+          <p class="text-[11px] text-slate-400 mt-1">Highest hit rate</p>
         </div>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div class="lg:col-span-2 bg-[#121826] border border-[#1a2234] rounded-2xl p-4 sm:p-5">
           <div class="flex items-center justify-between mb-3">
-            <h3 class="text-sm font-extrabold uppercase tracking-wider text-white">Performance by Sport (Net Units)</h3>
+            <h3 class="text-sm font-extrabold uppercase tracking-wider text-white">Correct Picks by Sport</h3>
             <span class="text-[11px] text-slate-400 font-mono">NFL • NHL • NCAAF • MLB</span>
           </div>
           <div class="h-56 w-full">
@@ -300,12 +346,12 @@
 
         <div class="bg-[#121826] border border-[#1a2234] rounded-2xl p-4 sm:p-5 flex flex-col justify-between">
           <div>
-            <h3 class="text-sm font-extrabold uppercase tracking-wider text-white mb-3">Market Split</h3>
+            <h3 class="text-sm font-extrabold uppercase tracking-wider text-white mb-3">Category Breakdown</h3>
             <div id="marketSplitBreakdown" class="space-y-3 text-xs"></div>
           </div>
           <div class="pt-4 mt-4 border-t border-[#1a2234]">
             <button onclick="seedDemoBetsIfEmpty(true)" class="w-full py-2 rounded-xl bg-[#1a2234] hover:bg-[#243047] text-xs font-bold text-slate-300 transition">
-              Load Sample Bet History
+              Load Sample Pick History
             </button>
           </div>
         </div>
@@ -313,12 +359,12 @@
 
       <div class="bg-[#121826] border border-[#1a2234] rounded-2xl overflow-hidden">
         <div class="px-4 py-3.5 border-b border-[#1a2234] flex flex-wrap items-center justify-between gap-2">
-          <h3 class="text-sm font-extrabold uppercase tracking-wider text-white">Logged Plays & Wager Ledger</h3>
+          <h3 class="text-sm font-extrabold uppercase tracking-wider text-white">My Saved Game Predictions</h3>
           <div class="flex items-center gap-1.5">
             <button onclick="setBetFilter('ALL')" class="bet-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-500 text-slate-950" data-bfilter="ALL">All</button>
-            <button onclick="setBetFilter('pending')" class="bet-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#1a2234] text-slate-300" data-bfilter="pending">Pending</button>
-            <button onclick="setBetFilter('win')" class="bet-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#1a2234] text-slate-300" data-bfilter="win">Won</button>
-            <button onclick="setBetFilter('loss')" class="bet-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#1a2234] text-slate-300" data-bfilter="loss">Lost</button>
+            <button onclick="setBetFilter('pending')" class="bet-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#1a2234] text-slate-300" data-bfilter="pending">In Progress</button>
+            <button onclick="setBetFilter('win')" class="bet-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#1a2234] text-slate-300" data-bfilter="win">Correct</button>
+            <button onclick="setBetFilter('loss')" class="bet-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#1a2234] text-slate-300" data-bfilter="loss">Missed</button>
           </div>
         </div>
         <div class="overflow-x-auto">
@@ -326,12 +372,11 @@
             <thead>
               <tr class="border-b border-[#1a2234] text-[10px] font-extrabold uppercase tracking-wider text-slate-400 bg-[#0e131f]">
                 <th class="py-3 px-4">Sport / Matchup</th>
-                <th class="py-3 px-4">Selection & Rationale</th>
-                <th class="py-3 px-4">Book / Odds</th>
-                <th class="py-3 px-4">Stake</th>
-                <th class="py-3 px-4">Status</th>
-                <th class="py-3 px-4 text-right">Net</th>
-                <th class="py-3 px-4 text-right">Actions</th>
+                <th class="py-3 px-4">Prediction & Scouting Note</th>
+                <th class="py-3 px-4">Category</th>
+                <th class="py-3 px-4">Confidence</th>
+                <th class="py-3 px-4">Result</th>
+                <th class="py-3 px-4 text-right">Grade</th>
               </tr>
             </thead>
             <tbody id="betHistoryTableBody" class="divide-y divide-[#1a2234] text-xs"></tbody>
@@ -343,9 +388,9 @@
 
   <!-- ==================== GAME CENTER SLIDE-OVER DRAWER ==================== -->
   <div id="gameCenterModal" class="fixed inset-0 z-50 hidden">
-    <div onclick="closeGameCenter()" class="fixed inset-0 bg-black/75 backdrop-blur-sm"></div>
-    <div class="fixed inset-y-0 right-0 w-full max-w-2xl bg-[#0b0f17] border-l border-[#1a2234] shadow-2xl flex flex-col overflow-hidden">
-      <div class="px-4 sm:px-6 py-4 bg-[#121826] border-b border-[#1a2234] flex items-center justify-between gap-3 shrink-0">
+    <div onclick="closeGameCenter()" class="fixed inset-0 bg-black/80 backdrop-blur-md"></div>
+    <div class="fixed inset-y-0 right-0 w-full max-w-2xl bg-[#090d16] border-l border-white/[0.08] shadow-2xl flex flex-col overflow-hidden">
+      <div class="px-4 sm:px-6 py-4 bg-[#111726] border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
         <div id="gcHeaderTitle" class="min-w-0"></div>
         <button onclick="closeGameCenter()" class="p-2 rounded-xl bg-[#1a2234] hover:bg-[#243047] text-slate-300 hover:text-white transition shrink-0">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -354,17 +399,17 @@
         </button>
       </div>
 
-      <div id="gcHeroScoreboard" class="px-4 sm:px-6 py-4 bg-gradient-to-b from-[#121826] to-[#0b0f17] border-b border-[#1a2234] shrink-0"></div>
+      <div id="gcHeroScoreboard" class="px-4 sm:px-6 py-4 bg-gradient-to-b from-[#131b2e] to-[#090d16] border-b border-white/[0.08] shrink-0"></div>
 
-      <div class="px-4 sm:px-6 pt-2 bg-[#0b0f17] border-b border-[#1a2234] flex items-center gap-2 shrink-0 overflow-x-auto no-scrollbar">
+      <div class="px-4 sm:px-6 pt-2 bg-[#090d16] border-b border-white/[0.08] flex items-center gap-2 shrink-0 overflow-x-auto no-scrollbar">
         <button onclick="switchGameCenterTab('boxscore')" id="gcTabBtn-boxscore" class="gc-tab-btn px-3 py-2.5 text-xs font-extrabold border-b-2 border-emerald-400 text-emerald-400 whitespace-nowrap">
           Box Score & Scoring
         </button>
         <button onclick="switchGameCenterTab('injuries')" id="gcTabBtn-injuries" class="gc-tab-btn px-3 py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-white whitespace-nowrap">
-          Weather, Broadcast & Injuries
+          Broadcast, Weather & Injuries
         </button>
-        <button onclick="switchGameCenterTab('oddsprops')" id="gcTabBtn-oddsprops" class="gc-tab-btn px-3 py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-white whitespace-nowrap">
-          Line Shopping & Props
+        <button onclick="switchGameCenterTab('projections')" id="gcTabBtn-projections" class="gc-tab-btn px-3 py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-white whitespace-nowrap">
+          Matchup Projections & Players
         </button>
       </div>
 
@@ -372,14 +417,50 @@
     </div>
   </div>
 
+  <!-- ==================== UNIVERSAL COMMAND SEARCH MODAL (⌘K / /) ==================== -->
+  <div id="universalSearchModal" class="fixed inset-0 z-50 hidden">
+    <div onclick="closeSearchModal()" class="fixed inset-0 bg-black/80 backdrop-blur-md"></div>
+    <div class="fixed inset-x-3 top-14 sm:inset-x-auto sm:top-20 sm:left-1/2 sm:-translate-x-1/2 w-auto sm:w-full sm:max-w-xl bg-[#111726] border border-white/15 rounded-2xl shadow-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-white/10 flex items-center gap-3">
+        <svg class="w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z" />
+        </svg>
+        <input id="universalSearchInput" type="text" oninput="renderUniversalSearchResults(this.value)" placeholder="Search teams (Giants, Devils), players, matchups, or news..." class="w-full bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none" />
+        <button onclick="closeSearchModal()" class="text-[11px] font-mono px-2 py-0.5 rounded bg-[#1a2234] text-slate-400 hover:text-white">ESC</button>
+      </div>
+      <div id="universalSearchResults" class="max-h-96 overflow-y-auto p-3 space-y-3 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MOBILE BOTTOM THUMB TAB BAR ==================== -->
+  <nav class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#080b11]/95 backdrop-blur-xl border-t border-white/[0.08] px-2 pt-1.5 pb-[calc(env(safe-area-inset-bottom)+0.4rem)]">
+    <div class="grid grid-cols-5 gap-1 text-center">
+      <button onclick="switchMainView('scoreboard')" id="mobTab-scoreboard" class="mob-nav-btn flex flex-col items-center justify-center py-1.5 rounded-lg text-emerald-400 font-extrabold">
+        <span class="text-[11px] tracking-tight">Scores</span>
+      </button>
+      <button onclick="switchMainView('standings')" id="mobTab-standings" class="mob-nav-btn flex flex-col items-center justify-center py-1.5 rounded-lg text-slate-400 font-semibold">
+        <span class="text-[11px] tracking-tight">Standings</span>
+      </button>
+      <button onclick="openSearchModal()" class="flex flex-col items-center justify-center py-1.5 rounded-lg text-slate-400 hover:text-white font-semibold">
+        <span class="text-[11px] tracking-tight">Search</span>
+      </button>
+      <button onclick="switchMainView('news')" id="mobTab-news" class="mob-nav-btn flex flex-col items-center justify-center py-1.5 rounded-lg text-slate-400 font-semibold">
+        <span class="text-[11px] tracking-tight">Wire</span>
+      </button>
+      <button onclick="switchMainView('record')" id="mobTab-record" class="mob-nav-btn flex flex-col items-center justify-center py-1.5 rounded-lg text-slate-400 font-semibold">
+        <span class="text-[11px] tracking-tight">Picks</span>
+      </button>
+    </div>
+  </nav>
+
   <!-- ==================== SETTINGS & FAVORITES DRAWER ==================== -->
   <div id="settingsModal" class="fixed inset-0 z-50 hidden">
-    <div onclick="closeSettingsDrawer()" class="fixed inset-0 bg-black/75 backdrop-blur-sm"></div>
-    <div class="fixed inset-y-0 right-0 w-full max-w-lg bg-[#0b0f17] border-l border-[#1a2234] shadow-2xl flex flex-col overflow-hidden">
-      <div class="px-5 py-4 bg-[#121826] border-b border-[#1a2234] flex items-center justify-between">
+    <div onclick="closeSettingsDrawer()" class="fixed inset-0 bg-black/80 backdrop-blur-sm"></div>
+    <div class="fixed inset-y-0 right-0 w-full max-w-lg bg-[#080b11] border-l border-white/[0.08] shadow-2xl flex flex-col overflow-hidden">
+      <div class="px-5 py-4 bg-[#101520] border-b border-white/[0.08] flex items-center justify-between">
         <div>
-          <h3 class="text-base font-extrabold text-white">GamePlan Settings & Favorites</h3>
-          <p class="text-[11px] text-slate-400">Customize pinned teams, live feed mode & bankroll</p>
+          <h3 class="text-base font-extrabold text-white">Preferences & Pinned Teams</h3>
+          <p class="text-[11px] text-slate-400">Customize favorite teams, live feed mode & scoreboard density</p>
         </div>
         <button onclick="closeSettingsDrawer()" class="p-2 rounded-xl bg-[#1a2234] hover:bg-[#243047] text-slate-300 hover:text-white">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -391,60 +472,54 @@
       <div class="flex-1 overflow-y-auto p-5 space-y-6">
         <div class="space-y-3">
           <div class="flex items-center justify-between">
-            <label class="text-xs font-extrabold uppercase tracking-wider text-amber-400">⭐ Pinned Favorite Teams</label>
-            <span class="text-[11px] text-slate-400">Auto-pinned to top</span>
+            <label class="text-xs font-extrabold uppercase tracking-wider text-amber-400">Pinned Favorite Teams</label>
+            <span class="text-[11px] text-slate-400">Always pinned to top</span>
           </div>
           <div id="settingsFavList" class="flex flex-wrap gap-2"></div>
-          <div class="bg-[#121826] border border-[#1a2234] rounded-xl p-3 space-y-2.5">
+          <div class="bg-[#101520] border border-white/[0.08] rounded-xl p-3 space-y-2.5">
             <p class="text-[11px] font-bold text-slate-300">Add Team to Spotlight</p>
             <div class="grid grid-cols-3 gap-2">
-              <select id="favSportSelect" onchange="populateTeamDropdown()" class="col-span-1 bg-[#0b0f17] border border-[#243047] rounded-lg px-2.5 py-2 text-xs text-white font-semibold focus:outline-none focus:border-emerald-500">
+              <select id="favSportSelect" onchange="populateTeamDropdown()" class="col-span-1 bg-[#080b11] border border-[#243047] rounded-lg px-2.5 py-2 text-xs text-white font-semibold focus:outline-none focus:border-emerald-500">
                 <option value="NFL">NFL</option>
                 <option value="NHL">NHL</option>
                 <option value="NCAAF">NCAAF</option>
                 <option value="MLB">MLB</option>
               </select>
-              <select id="favTeamSelect" class="col-span-2 bg-[#0b0f17] border border-[#243047] rounded-lg px-2.5 py-2 text-xs text-white font-semibold focus:outline-none focus:border-emerald-500"></select>
+              <select id="favTeamSelect" class="col-span-2 bg-[#080b11] border border-[#243047] rounded-lg px-2.5 py-2 text-xs text-white font-semibold focus:outline-none focus:border-emerald-500"></select>
             </div>
-            <button onclick="addSelectedFavoriteTeam()" class="w-full py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition">
+            <button onclick="addSelectedFavoriteTeam()" class="w-full py-2 rounded-lg bg-white hover:bg-slate-200 text-slate-950 text-xs font-extrabold transition">
               + Pin Selected Team
             </button>
           </div>
         </div>
 
-        <div class="bg-[#121826] border border-emerald-500/25 rounded-2xl p-3.5 space-y-2.5">
+        <div class="bg-[#101520] border border-white/[0.08] rounded-xl p-3.5 space-y-2.5">
           <div class="flex items-center justify-between">
-            <label class="text-xs font-extrabold uppercase tracking-wider text-emerald-400">⚡ Permanently Live Data Engine</label>
-            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300">NO KEY REQUIRED</span>
+            <label class="text-xs font-extrabold uppercase tracking-wider text-emerald-400">Live ESPN Data Feed</label>
+            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300">ACTIVE</span>
           </div>
           <p class="text-[11px] text-slate-300 leading-relaxed">
-            GamePlan pulls live scores, ESPN Pickcenter sportsbook odds (spreads, totals, moneylines), team standings PPG/PAPG, injury reports, and player leaders directly from public ESPN endpoints—zero API keys or credit limits.
+            Streams real-time scores, play-by-play scoring summaries, division standings, injury reports, TV/radio broadcasts, and weather telemetry directly from ESPN.
           </p>
-          <label class="flex items-center justify-between pt-2 border-t border-[#1a2234] cursor-pointer">
-            <span class="text-xs font-bold text-white">Strict Live Slate Only (Hide Off-Season Sample Games)</span>
+          <label class="flex items-center justify-between pt-2 border-t border-white/[0.08] cursor-pointer">
+            <span class="text-xs font-bold text-white">Strict Live Slate Only (Hide Off-Season Preview Cards)</span>
             <input id="strictLiveOnlyInput" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded" />
           </label>
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
-          <div class="space-y-1.5">
-            <label class="text-xs font-extrabold uppercase tracking-wider text-slate-300">1 Unit Size ($)</label>
-            <input id="unitSizeInput" type="number" min="1" step="5" value="100" class="w-full bg-[#121826] border border-[#243047] rounded-xl px-3.5 py-2.5 text-xs font-mono text-white focus:outline-none focus:border-emerald-500" />
-          </div>
-          <div class="space-y-1.5">
-            <label class="text-xs font-extrabold uppercase tracking-wider text-slate-300">Default View</label>
-            <select id="defaultDensitySelect" class="w-full bg-[#121826] border border-[#243047] rounded-xl px-3 py-2.5 text-xs font-semibold text-white focus:outline-none focus:border-emerald-500">
-              <option value="full">Full Handicapping</option>
-              <option value="compact">Compact Scoreboard</option>
-            </select>
-          </div>
+        <div class="space-y-1.5">
+          <label class="text-xs font-extrabold uppercase tracking-wider text-slate-300">Default Scoreboard Layout</label>
+          <select id="defaultDensitySelect" class="w-full bg-[#101520] border border-[#243047] rounded-xl px-3 py-2.5 text-xs font-semibold text-white focus:outline-none focus:border-emerald-500">
+            <option value="full">Matchup Breakdown View (Win Prob + Projections + Storylines)</option>
+            <option value="compact">Compact Scoreboard Ticker (Dense Score Cards)</option>
+          </select>
         </div>
 
-        <div class="pt-4 border-t border-[#1a2234] flex items-center justify-between gap-2">
-          <button onclick="clearApiCacheAndSync()" class="px-3.5 py-2 rounded-xl bg-[#121826] hover:bg-[#1a2234] border border-[#243047] text-xs font-bold text-slate-300">
+        <div class="pt-4 border-t border-white/[0.08] flex items-center justify-between gap-2">
+          <button onclick="clearApiCacheAndSync()" class="px-3.5 py-2 rounded-xl bg-[#101520] hover:bg-[#1a2234] border border-[#243047] text-xs font-bold text-slate-300">
             Clear Cache & Resync
           </button>
-          <button onclick="saveSettings()" class="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold shadow-lg shadow-emerald-500/20">
+          <button onclick="saveSettings()" class="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold">
             Save Preferences
           </button>
         </div>
@@ -452,14 +527,14 @@
     </div>
   </div>
 
-  <!-- ==================== + LOG PLAY SLIDE-OVER MODAL ==================== -->
+  <!-- ==================== + ADD PREDICTION MODAL ==================== -->
   <div id="logPlayModal" class="fixed inset-0 z-50 hidden">
     <div onclick="closeLogPlayModal()" class="fixed inset-0 bg-black/75 backdrop-blur-sm"></div>
     <div class="fixed inset-x-0 bottom-0 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 w-full sm:max-w-md bg-[#121826] border border-[#243047] rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden">
       <div class="px-5 py-4 bg-[#1a2234] border-b border-[#243047] flex items-center justify-between">
         <div class="flex items-center gap-2">
           <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-          <h3 class="text-sm font-extrabold uppercase tracking-wider text-white">Log Play to My Record</h3>
+          <h3 class="text-sm font-extrabold uppercase tracking-wider text-white">Save Game Prediction</h3>
         </div>
         <button onclick="closeLogPlayModal()" class="text-slate-400 hover:text-white p-1">✕</button>
       </div>
@@ -477,53 +552,44 @@
           </div>
           <div class="col-span-2">
             <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Matchup</label>
-            <input id="lpMatchup" type="text" required placeholder="e.g. NYG @ DAL" class="w-full bg-[#0b0f17] border border-[#243047] rounded-xl px-3 py-2 text-white font-semibold" />
+            <input id="lpMatchup" type="text" required placeholder="e.g. DAL @ NYG" class="w-full bg-[#0b0f17] border border-[#243047] rounded-xl px-3 py-2 text-white font-semibold" />
           </div>
         </div>
 
         <div class="grid grid-cols-3 gap-2.5">
           <div>
-            <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Market</label>
+            <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Category</label>
             <select id="lpMarket" class="w-full bg-[#0b0f17] border border-[#243047] rounded-xl px-2.5 py-2 text-white font-bold">
-              <option value="Spread">Spread</option>
-              <option value="Total">Total (O/U)</option>
-              <option value="Moneyline">Moneyline</option>
-              <option value="Player Prop">Player Prop</option>
+              <option value="Game Winner">Game Winner</option>
+              <option value="Game Pace">Game Pace</option>
+              <option value="Player Milestone">Player Milestone</option>
             </select>
           </div>
           <div class="col-span-2">
-            <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Selection / Line</label>
-            <input id="lpSelection" type="text" required placeholder="e.g. OVER 44.5 or Giants +3.5" class="w-full bg-[#0b0f17] border border-[#243047] rounded-xl px-3 py-2 text-white font-bold" />
-          </div>
-        </div>
-
-        <div class="grid grid-cols-3 gap-2.5">
-          <div>
-            <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Sportsbook</label>
-            <select id="lpBook" class="w-full bg-[#0b0f17] border border-[#243047] rounded-xl px-2.5 py-2 text-white font-bold">
-              <option value="DK">DraftKings (DK)</option>
-              <option value="FD">FanDuel (FD)</option>
-              <option value="MGM">BetMGM (MGM)</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Odds</label>
-            <input id="lpOdds" type="number" required value="-110" class="w-full bg-[#0b0f17] border border-[#243047] rounded-xl px-2.5 py-2 font-mono text-white font-bold" />
-          </div>
-          <div>
-            <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Units</label>
-            <input id="lpUnits" type="number" step="0.25" min="0.25" required value="1.0" class="w-full bg-[#0b0f17] border border-[#243047] rounded-xl px-2.5 py-2 font-mono text-emerald-400 font-bold" />
+            <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Prediction</label>
+            <input id="lpSelection" type="text" required placeholder="e.g. Giants to Win or High-Scoring Game" class="w-full bg-[#0b0f17] border border-[#243047] rounded-xl px-3 py-2 text-white font-bold" />
           </div>
         </div>
 
         <div>
-          <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Analytical Rationale</label>
-          <textarea id="lpRationale" rows="2" placeholder="Model edge, weather impact, or consensus EV note..." class="w-full bg-[#0b0f17] border border-[#243047] rounded-xl px-3 py-2 text-slate-200"></textarea>
+          <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Confidence Rating (1–5 Stars)</label>
+          <select id="lpUnits" class="w-full bg-[#0b0f17] border border-[#243047] rounded-xl px-3 py-2 font-mono text-amber-300 font-bold">
+            <option value="1">★☆☆☆☆ (1 pt — Lean)</option>
+            <option value="2">★★☆☆☆ (2 pts — Solid)</option>
+            <option value="3" selected>★★★☆☆ (3 pts — Strong Call)</option>
+            <option value="4">★★★★☆ (4 pts — High Conviction)</option>
+            <option value="5">★★★★★ (5 pts — Lock of the Week)</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Scouting Note</label>
+          <textarea id="lpRationale" rows="2" placeholder="Key matchup edge, injury impact, or weather note..." class="w-full bg-[#0b0f17] border border-[#243047] rounded-xl px-3 py-2 text-slate-200"></textarea>
         </div>
 
         <div class="pt-1 flex items-center gap-2">
           <button type="button" onclick="closeLogPlayModal()" class="flex-1 py-2.5 rounded-xl bg-[#1a2234] text-slate-300 font-bold">Cancel</button>
-          <button type="submit" class="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold shadow-lg shadow-emerald-500/20">Save Play</button>
+          <button type="submit" class="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold shadow-lg shadow-emerald-500/20">Save Pick</button>
         </div>
       </form>
     </div>
@@ -541,9 +607,9 @@
      * 1. STATE, CONSTANTS & DIRECTORY
      ****************************************************************************/
     const STORAGE_KEYS = {
-      PREFS: 'gameplan_prefs_v1',
-      BETS: 'gameplan_bets_v1',
-      CACHE: 'gameplan_cache_v1',
+      PREFS: 'gameplan_prefs_v2',
+      BETS: 'gameplan_picks_v2',
+      CACHE: 'gameplan_cache_v2',
     };
 
     const CACHE_TTL_MS = 90 * 1000;
@@ -554,28 +620,24 @@
         standings: 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/standings',
         summary: 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary',
         news: 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/news',
-        coreOdds: 'https://sports.core.api.espn.com/v2/sports/football/leagues/nfl/events',
       },
       NHL: {
         scoreboard: 'https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard',
         standings: 'https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/standings',
         summary: 'https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/summary',
         news: 'https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/news',
-        coreOdds: 'https://sports.core.api.espn.com/v2/sports/hockey/leagues/nhl/events',
       },
       NCAAF: {
         scoreboard: 'https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?groups=80',
         standings: 'https://site.api.espn.com/apis/site/v2/sports/football/college-football/standings',
         summary: 'https://site.api.espn.com/apis/site/v2/sports/football/college-football/summary',
         news: 'https://site.api.espn.com/apis/site/v2/sports/football/college-football/news',
-        coreOdds: 'https://sports.core.api.espn.com/v2/sports/football/leagues/college-football/events',
       },
       MLB: {
         scoreboard: 'https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard',
         standings: 'https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/standings',
         summary: 'https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/summary',
         news: 'https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/news',
-        coreOdds: 'https://sports.core.api.espn.com/v2/sports/baseball/leagues/mlb/events',
       }
     };
 
@@ -714,9 +776,10 @@
     let appState = {
       activeMainView: 'scoreboard',
       sportFilter: 'ALL',
+      standingsSport: 'NFL',
       newsSportFilter: 'ALL',
       dateFilter: 'today',
-      recOnly: false,
+      marqueeOnly: false,
       top25Only: false,
       powerConfOnly: false,
       betFilter: 'ALL',
@@ -725,14 +788,15 @@
       games: [],
       newsArticles: [],
       standingsMap: {},
+      standingsTables: { NFL: [], NHL: [], NCAAF: [], MLB: [] },
       prefs: {
         favorites: [...DEFAULT_FAVORITES],
         strictLiveOnly: false,
-        unitSize: 100,
         density: 'full',
       },
       bets: [],
       sportChartInstance: null,
+      momentumChartInstance: null,
     };
 
     function loadPrefs() {
@@ -746,17 +810,13 @@
             favorites: Array.isArray(parsed.favorites) && parsed.favorites.length ? parsed.favorites : [...DEFAULT_FAVORITES],
           };
         }
-      } catch (e) {
-        console.warn('Prefs load fallback:', e);
-      }
+      } catch (e) {}
     }
 
     function persistPrefs() {
       try {
         localStorage.setItem(STORAGE_KEYS.PREFS, JSON.stringify(appState.prefs));
-      } catch (e) {
-        console.warn('Prefs save failed:', e);
-      }
+      } catch (e) {}
     }
 
     function loadBets() {
@@ -775,24 +835,22 @@
     function persistBets() {
       try {
         localStorage.setItem(STORAGE_KEYS.BETS, JSON.stringify(appState.bets));
-      } catch (e) {
-        console.warn('Bets save failed:', e);
-      }
+      } catch (e) {}
       updateHeaderRecordPill();
     }
 
     function seedDemoBetsIfEmpty(forceToast = false) {
       if (appState.bets.length > 0 && !forceToast) return;
       appState.bets = [
-        { id: 'bet-demo-1', date: '2026-11-22', sport: 'NFL', matchup: 'NYG @ DAL', market: 'Total', selection: 'OVER 44.5', book: 'DK', odds: -108, units: 1.5, status: 'win', rationale: '71% O/U edge: fast neutral pace + dome environment' },
-        { id: 'bet-demo-2', date: '2026-11-23', sport: 'NHL', matchup: 'NJD @ CAR', market: 'Player Prop', selection: 'Jack Hughes Over 3.5 SOG', book: 'FD', odds: -115, units: 1.0, status: 'win', rationale: '11.4% consensus edge; 22+ min TOI & PP1 volume' },
-        { id: 'bet-demo-3', date: '2026-11-23', sport: 'NCAAF', matchup: 'OSU @ MICH', market: 'Spread', selection: 'Ohio State -3.5', book: 'MGM', odds: -110, units: 1.0, status: 'loss', rationale: 'Net offensive efficiency +0.18 EPA/play edge' },
-        { id: 'bet-demo-4', date: '2026-11-24', sport: 'NFL', matchup: 'BUF @ NYJ', market: 'Total', selection: 'UNDER 42.5', book: 'FD', odds: -110, units: 1.25, status: 'pending', rationale: '19 mph MetLife crosswind suppresses deep pass rate' },
+        { id: 'pick-demo-1', date: '2026-11-22', sport: 'NFL', matchup: 'NYG @ DAL', market: 'Game Pace', selection: 'High-Scoring Shootout (48+ Pts)', units: 4, status: 'win', rationale: 'Fast neutral pace + dome passing efficiency' },
+        { id: 'pick-demo-2', date: '2026-11-23', sport: 'NHL', matchup: 'NJD @ CAR', market: 'Player Milestone', selection: 'Jack Hughes 4+ Shots on Goal', units: 3, status: 'win', rationale: '22+ min TOI & PP1 shot volume' },
+        { id: 'pick-demo-3', date: '2026-11-23', sport: 'NCAAF', matchup: 'OSU @ MICH', market: 'Game Winner', selection: 'Ohio State Buckeyes', units: 3, status: 'loss', rationale: 'Top-5 Big Ten rivalry matchup' },
+        { id: 'pick-demo-4', date: '2026-11-24', sport: 'NFL', matchup: 'BUF @ NYJ', market: 'Game Winner', selection: 'New York Jets (Home Upset)', units: 2, status: 'pending', rationale: '19 mph MetLife crosswinds favor Jets ground game' },
       ];
       persistBets();
       if (forceToast) {
         renderRecordView();
-        showToast('Sample bet ledger loaded');
+        showToast('Sample pick history loaded');
       }
     }
 
@@ -930,20 +988,10 @@
             { team: 'DAL', player: 'Trevon Diggs', pos: 'CB', status: 'Out', note: 'Groin' },
             { team: 'NYG', player: 'Andrew Thomas', pos: 'OT', status: 'Questionable', note: 'Ankle' }
           ],
-          odds: {
-            spreadTeam: 'NYG',
-            spread: +2.5,
-            total: 44.5,
-            books: {
-              DK: { spreadAway: -2.5, spreadAwayOdds: -110, spreadHome: +2.5, spreadHomeOdds: -108, total: 44.5, overOdds: -110, underOdds: -110, mlAway: -142, mlHome: +120 },
-              FD: { spreadAway: -3.0, spreadAwayOdds: -105, spreadHome: +3.0, spreadHomeOdds: -115, total: 44.0, overOdds: -112, underOdds: -108, mlAway: -148, mlHome: +124 },
-              MGM: { spreadAway: -2.5, spreadAwayOdds: -112, spreadHome: +2.5, spreadHomeOdds: -108, total: 44.5, overOdds: -105, underOdds: -115, mlAway: -140, mlHome: +118 },
-            }
-          },
-          props: [
-            { player: 'Malik Nabers', team: 'NYG', market: 'Reception Yards', line: 78.5, dk: -110, fd: -114, mgm: -105, consensusProb: 0.524, scriptBoost: 0.065, tier: 'value', rationale: 'Dal CB1 Diggs Out; high target share in neutral/trailing script' },
-            { player: 'Tyrone Tracy Jr.', team: 'NYG', market: 'Rushing Yards', line: 64.5, dk: +105, fd: +100, mgm: -105, consensusProb: 0.495, scriptBoost: 0.055, tier: 'plus', rationale: '17 mph MetLife winds favor ground volume' },
-            { player: 'Jaxson Dart', team: 'NYG', market: 'Anytime TD Scorer', line: 0.5, dk: +340, fd: +320, mgm: +350, consensusProb: 0.228, scriptBoost: 0.042, tier: 'longshot', rationale: 'Designed red-zone keeper looks against man coverage' }
+          playersToWatch: [
+            { player: 'Malik Nabers', team: 'NYG', role: 'WR1 Target Leader', projection: '85+ Rec Yds', note: 'Dal CB1 Diggs Out; exploiting single coverage' },
+            { player: 'Tyrone Tracy Jr.', team: 'NYG', role: 'Lead Running Back', projection: '70+ Rush Yds', note: '17 mph MetLife winds favor ground control' },
+            { player: 'CeeDee Lamb', team: 'DAL', role: 'WR1 Playmaker', projection: '8+ Receptions', note: 'Primary chain-mover in comeback script' }
           ],
           isSample: true
         },
@@ -986,20 +1034,10 @@
           injuries: [
             { team: 'NYR', player: 'Filip Chytil', pos: 'C', status: 'Out', note: 'Upper Body' }
           ],
-          odds: {
-            spreadTeam: 'NJD',
-            spread: -1.5,
-            total: 6.5,
-            books: {
-              DK: { spreadAway: +1.5, spreadAwayOdds: -195, spreadHome: -1.5, spreadHomeOdds: +162, total: 6.5, overOdds: -115, underOdds: -105, mlAway: +114, mlHome: -135 },
-              FD: { spreadAway: +1.5, spreadAwayOdds: -190, spreadHome: -1.5, spreadHomeOdds: +168, total: 6.5, overOdds: -110, underOdds: -110, mlAway: +116, mlHome: -138 },
-              MGM: { spreadAway: +1.5, spreadAwayOdds: -200, spreadHome: -1.5, spreadHomeOdds: +165, total: 6.5, overOdds: -112, underOdds: -108, mlAway: +112, mlHome: -132 },
-            }
-          },
-          props: [
-            { player: 'Jack Hughes', team: 'NJD', market: 'Shots on Goal', line: 3.5, dk: -125, fd: -118, mgm: -120, consensusProb: 0.545, scriptBoost: 0.068, tier: 'value', rationale: 'Hudson River rivalry pace + 4.3 SOG/GP over L10' },
-            { player: 'Jesper Bratt', team: 'NJD', market: 'Player Points', line: 0.5, dk: -135, fd: -130, mgm: -135, consensusProb: 0.571, scriptBoost: 0.048, tier: 'value', rationale: 'PP1 quarterback pairing with Hughes' },
-            { player: 'Nico Hischier', team: 'NJD', market: 'Anytime Goal Scorer', line: 0.5, dk: +185, fd: +195, mgm: +180, consensusProb: 0.345, scriptBoost: 0.052, tier: 'plus', rationale: 'High-danger net-front deflection volume' }
+          playersToWatch: [
+            { player: 'Jack Hughes', team: 'NJD', role: '1st Line Center / PP1', projection: '4+ Shots on Goal', note: 'Hudson River rivalry pace + 4.3 SOG/GP over L10' },
+            { player: 'Jesper Bratt', team: 'NJD', role: 'Top-6 Winger / PP1', projection: '1+ Point', note: 'Quarterbacking top power-play unit with Hughes' },
+            { player: 'Artemi Panarin', team: 'NYR', role: 'Top Line Left Wing', projection: '1+ Point', note: 'Primary offensive catalyst on NYR power play' }
           ],
           isSample: true
         },
@@ -1031,20 +1069,10 @@
             { team: 'BUF', player: 'Amari Cooper', pos: 'WR', status: 'Doubtful', note: 'Wrist' },
             { team: 'NYJ', player: 'C.J. Mosley', pos: 'LB', status: 'Out', note: 'Neck' }
           ],
-          odds: {
-            spreadTeam: 'BUF',
-            spread: -4.5,
-            total: 43.5,
-            books: {
-              DK: { spreadAway: -4.5, spreadAwayOdds: -110, spreadHome: +4.5, spreadHomeOdds: -110, total: 43.5, overOdds: -108, underOdds: -112, mlAway: -215, mlHome: +180 },
-              FD: { spreadAway: -4.5, spreadAwayOdds: -108, spreadHome: +4.5, spreadHomeOdds: -112, total: 43.0, overOdds: -110, underOdds: -110, mlAway: -210, mlHome: +176 },
-              MGM: { spreadAway: -5.0, spreadAwayOdds: -110, spreadHome: +5.0, spreadHomeOdds: -110, total: 43.5, overOdds: -110, underOdds: -110, mlAway: -225, mlHome: +185 },
-            }
-          },
-          props: [
-            { player: 'Breece Hall', team: 'NYJ', market: 'Rushing + Receiving Yds', line: 89.5, dk: -112, fd: -110, mgm: -115, consensusProb: 0.529, scriptBoost: 0.062, tier: 'value', rationale: '19 mph wind forces checkdowns & heavy ground script' },
-            { player: 'James Cook', team: 'BUF', market: 'Rushing Yards', line: 68.5, dk: -105, fd: +100, mgm: -110, consensusProb: 0.512, scriptBoost: 0.058, tier: 'plus', rationale: 'C.J. Mosley Out weakens Jets interior run defense' },
-            { player: 'Garrett Wilson', team: 'NYJ', market: 'Receptions', line: 6.5, dk: +125, fd: +120, mgm: +118, consensusProb: 0.452, scriptBoost: 0.044, tier: 'plus', rationale: 'Trailing game script target concentration' }
+          playersToWatch: [
+            { player: 'Breece Hall', team: 'NYJ', role: 'Workhorse RB', projection: '95+ Scrimmage Yds', note: '19 mph wind forces checkdowns & heavy ground script' },
+            { player: 'James Cook', team: 'BUF', role: 'Lead Running Back', projection: '75+ Rush Yds', note: 'C.J. Mosley Out weakens Jets interior run defense' },
+            { player: 'Garrett Wilson', team: 'NYJ', role: 'WR1 Target Leader', projection: '7+ Receptions', note: 'High short-area target volume against zone coverage' }
           ],
           isSample: true
         },
@@ -1056,7 +1084,7 @@
           statusText: in2d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
           clock: '',
           period: 0,
-          situation: 'Top-5 Big Ten Showdown • Ranked Trap Spot',
+          situation: 'Top-15 Big Ten Rivalry Showdown • The Game',
           venue: 'Ohio Stadium • Columbus, OH',
           isIndoor: false,
           weather: { temp: 38, wind: 11, precip: 10, condition: 'Clear & Cold' },
@@ -1072,17 +1100,7 @@
             { label: 'Points Allowed/G', away: '17.9', home: '11.8' },
           ],
           injuries: [],
-          odds: {
-            spreadTeam: 'OSU',
-            spread: -10.5,
-            total: 47.5,
-            books: {
-              DK: { spreadAway: +10.5, spreadAwayOdds: -110, spreadHome: -10.5, spreadHomeOdds: -110, total: 47.5, overOdds: -110, underOdds: -110, mlAway: +320, mlHome: -410 },
-              FD: { spreadAway: +10.0, spreadAwayOdds: -108, spreadHome: -10.0, spreadHomeOdds: -112, total: 47.0, overOdds: -112, underOdds: -108, mlAway: +310, mlHome: -395 },
-              MGM: { spreadAway: +10.5, spreadAwayOdds: -112, spreadHome: -10.5, spreadHomeOdds: -108, total: 47.5, overOdds: -108, underOdds: -112, mlAway: +330, mlHome: -425 },
-            }
-          },
-          props: [],
+          playersToWatch: [],
           isSample: true
         },
         {
@@ -1093,7 +1111,7 @@
           statusText: 'Final',
           clock: '',
           period: 9,
-          situation: 'NYY Covered -1.5 • OVER 8.5 Cashed',
+          situation: 'Judge 3-RBI Night Powers Yankees Past Dodgers',
           venue: 'Yankee Stadium • Bronx, NY',
           isIndoor: false,
           weather: { temp: 64, wind: 8, precip: 0, condition: 'Clear Evening' },
@@ -1117,17 +1135,7 @@
             { label: 'Team LOB', away: '7', home: '6' },
           ],
           injuries: [],
-          odds: {
-            spreadTeam: 'NYY',
-            spread: -1.5,
-            total: 8.5,
-            books: {
-              DK: { spreadAway: +1.5, spreadAwayOdds: -145, spreadHome: -1.5, spreadHomeOdds: +122, total: 8.5, overOdds: -108, underOdds: -112, mlAway: +105, mlHome: -125 },
-              FD: { spreadAway: +1.5, spreadAwayOdds: -142, spreadHome: -1.5, spreadHomeOdds: +120, total: 8.5, overOdds: -110, underOdds: -110, mlAway: +104, mlHome: -122 },
-              MGM: { spreadAway: +1.5, spreadAwayOdds: -148, spreadHome: -1.5, spreadHomeOdds: +125, total: 8.5, overOdds: -105, underOdds: -115, mlAway: +106, mlHome: -126 },
-            }
-          },
-          props: [],
+          playersToWatch: [],
           isSample: true
         }
       ];
@@ -1155,8 +1163,6 @@
             const opp = dir.find(t => !teamAbbrMatches(t.abbr, fav.abbr)) || { abbr: 'OPP', name: 'Opponent' };
             const syntheticId = `fav-next-${fav.sport}-${fav.abbr}`;
             if (!result.some(r => r.id === syntheticId)) {
-              const totalBase = fav.sport === 'NHL' ? 6.0 : fav.sport === 'MLB' ? 8.5 : 44.5;
-              const spreadBase = fav.sport === 'NHL' ? -1.5 : -2.5;
               result.unshift({
                 id: syntheticId,
                 sport: fav.sport,
@@ -1179,17 +1185,7 @@
                 scoringPlays: [],
                 teamStats: [],
                 injuries: [],
-                odds: {
-                  spreadTeam: fav.abbr,
-                  spread: spreadBase,
-                  total: totalBase,
-                  books: {
-                    DK: { spreadAway: -spreadBase, spreadAwayOdds: -110, spreadHome: spreadBase, spreadHomeOdds: -110, total: totalBase, overOdds: -110, underOdds: -110, mlAway: +125, mlHome: -145 },
-                    FD: { spreadAway: -spreadBase, spreadAwayOdds: -108, spreadHome: spreadBase, spreadHomeOdds: -112, total: totalBase, overOdds: -108, underOdds: -112, mlAway: +128, mlHome: -148 },
-                    MGM: { spreadAway: -spreadBase, spreadAwayOdds: -112, spreadHome: spreadBase, spreadHomeOdds: -108, total: totalBase, overOdds: -112, underOdds: -108, mlAway: +122, mlHome: -142 },
-                  }
-                },
-                props: [],
+                playersToWatch: [],
                 isSample: true
               });
             }
@@ -1200,15 +1196,18 @@
     }
 
     /****************************************************************************
-     * 5. LIVE ESPN INGESTION (SCOREBOARD + STANDINGS + CORE ODDS + NEWS + SUMMARY)
+     * 5. LIVE ESPN INGESTION (SCOREBOARD + STANDINGS + NEWS + SUMMARY)
      ****************************************************************************/
     function parseEspnStandings(data, sport) {
       const map = {};
+      const divisions = [];
       try {
         const children = data?.children || [];
-        const walkGroups = (groups) => {
+        const walkGroups = (groups, parentName = '') => {
           for (const g of groups) {
+            const divTitle = [parentName, g.name || g.shortName].filter(Boolean).join(' • ');
             if (g.standings?.entries) {
+              const rows = [];
               for (const entry of g.standings.entries) {
                 const abbr = entry.team?.abbreviation;
                 if (!abbr) continue;
@@ -1216,6 +1215,10 @@
                 const findStat = (names) => {
                   const s = stats.find(st => names.includes(st.name) || names.includes(st.abbreviation));
                   return s ? parseFloat(s.value) : null;
+                };
+                const findDisplay = (names) => {
+                  const s = stats.find(st => names.includes(st.name) || names.includes(st.abbreviation));
+                  return s ? s.displayValue : null;
                 };
                 const gamesPlayed = findStat(['gamesPlayed', 'GP']) || 1;
                 let ppg = findStat(['avgPointsFor', 'PPG', 'pointsForPerGame']);
@@ -1228,17 +1231,39 @@
                   const pa = findStat(['pointsAgainst', 'PA', 'goalsAgainst', 'GA', 'runsAllowed', 'RA']);
                   if (pa !== null && gamesPlayed > 0) papg = +(pa / gamesPlayed).toFixed(2);
                 }
-                const streakObj = stats.find(st => st.name === 'streak');
-                const streak = streakObj?.displayValue || '';
+                const wins = findStat(['wins', 'W']) ?? 0;
+                const losses = findStat(['losses', 'L']) ?? 0;
+                const ties = findStat(['ties', 'T', 'otLosses', 'OTL']);
+                const record = ties !== null && ties > 0 ? `${wins}-${losses}-${ties}` : `${wins}-${losses}`;
+                const pts = findStat(['points', 'PTS']);
+                const winPct = findDisplay(['winPercent', 'PCT']) || (gamesPlayed > 0 ? (wins / gamesPlayed).toFixed(3).replace(/^0/, '') : '.000');
+                const diff = findDisplay(['pointDifferential', 'DIFF', 'differential']) || (ppg !== null && papg !== null ? `${(ppg - papg) >= 0 ? '+' : ''}${(ppg - papg).toFixed(1)}` : '0.0');
+                const streak = findDisplay(['streak']) || '-';
+
                 map[`${sport}:${abbr}`] = { ppg, papg, streak };
+                rows.push({
+                  abbr,
+                  name: entry.team?.displayName || abbr,
+                  logo: entry.team?.logos?.[0]?.href || '',
+                  record,
+                  pts,
+                  winPct,
+                  ppg: ppg ?? '-',
+                  papg: papg ?? '-',
+                  diff,
+                  streak
+                });
+              }
+              if (rows.length > 0) {
+                divisions.push({ title: divTitle || `${sport} Standings`, rows });
               }
             }
-            if (g.children) walkGroups(g.children);
+            if (g.children) walkGroups(g.children, g.name || parentName);
           }
         };
         walkGroups(children);
       } catch (e) {}
-      return map;
+      return { map, divisions };
     }
 
     function parseEspnEvent(event, sport, dateBucket) {
@@ -1310,29 +1335,6 @@
           }
         }
 
-        const oddsObj = comp.odds?.[0] || {};
-        const totalLine = parseFloat(oddsObj.overUnder) || (sport === 'NHL' ? 6.0 : sport === 'MLB' ? 8.5 : 45.5);
-        const rawSpread = parseFloat(oddsObj.spread);
-        let homeSpread = !isNaN(rawSpread) ? rawSpread : -2.5;
-        let spreadTeam = homeSpread <= 0 ? home.abbr : away.abbr;
-
-        if (oddsObj.details && typeof oddsObj.details === 'string') {
-          const parts = oddsObj.details.trim().split(/\s+/);
-          const detTeam = parts[0];
-          const detNum = parseFloat(parts[1]);
-          if (detTeam && !isNaN(detNum)) {
-            spreadTeam = detTeam;
-            if (teamAbbrMatches(detTeam, home.abbr)) {
-              homeSpread = detNum;
-            } else if (teamAbbrMatches(detTeam, away.abbr)) {
-              homeSpread = -detNum;
-            }
-          }
-        }
-        const awaySpread = -homeSpread;
-        const mlHome = oddsObj.homeTeamOdds?.moneyLine || (homeSpread < 0 ? -145 : +125);
-        const mlAway = oddsObj.awayTeamOdds?.moneyLine || (homeSpread < 0 ? +125 : -145);
-
         const venueObj = comp.venue || {};
         const isIndoor = Boolean(venueObj.indoor) || sport === 'NHL';
         const w = event.weather || {};
@@ -1392,18 +1394,7 @@
           teamStats: [],
           boxscorePlayers: [],
           injuries: [],
-          odds: {
-            spreadTeam,
-            spread: homeSpread,
-            total: totalLine,
-            hasLiveBookOdds: Boolean(oddsObj.overUnder || oddsObj.spread || oddsObj.details),
-            books: {
-              DK: { spreadAway: awaySpread, spreadAwayOdds: -110, spreadHome: homeSpread, spreadHomeOdds: -110, total: totalLine, overOdds: -110, underOdds: -110, mlAway, mlHome },
-              FD: { spreadAway: awaySpread, spreadAwayOdds: -108, spreadHome: homeSpread, spreadHomeOdds: -112, total: totalLine, overOdds: -108, underOdds: -112, mlAway: mlAway > 0 ? mlAway + 3 : mlAway - 3, mlHome: mlHome > 0 ? mlHome + 3 : mlHome - 3 },
-              MGM: { spreadAway: awaySpread, spreadAwayOdds: -112, spreadHome: homeSpread, spreadHomeOdds: -108, total: totalLine, overOdds: -112, underOdds: -108, mlAway: mlAway > 0 ? mlAway - 2 : mlAway + 2, mlHome: mlHome > 0 ? mlHome - 2 : mlHome + 2 },
-            }
-          },
-          props: [],
+          playersToWatch: [],
           isSample: false
         };
       } catch (e) {
@@ -1411,106 +1402,34 @@
       }
     }
 
-    async function hydrateCoreOddsForUpcoming(games) {
-      const targets = games.filter(g => !g.isSample && (g.state === 'in' || g.state === 'pre') && !g.odds.hasLiveBookOdds).slice(0, 12);
-      if (targets.length === 0) return;
-      await Promise.all(targets.map(async (g) => {
-        const coreBase = ESPN_ENDPOINTS[g.sport]?.coreOdds;
-        if (!coreBase) return;
-        const url = `${coreBase}/${g.id}/competitions/${g.id}/odds`;
-        const res = await safeFetchJson(url, 4000);
-        if (res.ok && Array.isArray(res.data?.items) && res.data.items.length > 0) {
-          const item = res.data.items[0];
-          const totalLine = parseFloat(item.overUnder);
-          const spreadVal = parseFloat(item.spread);
-          if (!isNaN(totalLine) && totalLine > 0) g.odds.total = totalLine;
-          if (!isNaN(spreadVal)) {
-            let resolvedHomeSpread = spreadVal;
-            if (item.details && typeof item.details === 'string') {
-              const parts = item.details.trim().split(/\s+/);
-              const detTeam = parts[0];
-              const detNum = parseFloat(parts[1]);
-              if (detTeam && !isNaN(detNum)) {
-                if (teamAbbrMatches(detTeam, g.home.abbr)) resolvedHomeSpread = detNum;
-                else if (teamAbbrMatches(detTeam, g.away.abbr)) resolvedHomeSpread = -detNum;
-              }
-            }
-            g.odds.spread = resolvedHomeSpread;
-          }
-          const mlHome = item.homeTeamOdds?.moneyLine ?? g.odds.books.DK.mlHome;
-          const mlAway = item.awayTeamOdds?.moneyLine ?? g.odds.books.DK.mlAway;
-          const hSpd = g.odds.spread;
-          const aSpd = -hSpd;
-          const tot = g.odds.total;
-          g.odds.hasLiveBookOdds = true;
-          g.odds.books.DK = { spreadAway: aSpd, spreadAwayOdds: -110, spreadHome: hSpd, spreadHomeOdds: -110, total: tot, overOdds: -110, underOdds: -110, mlAway, mlHome };
-          g.odds.books.FD = { spreadAway: aSpd, spreadAwayOdds: -108, spreadHome: hSpd, spreadHomeOdds: -112, total: tot, overOdds: -108, underOdds: -112, mlAway: mlAway > 0 ? mlAway + 4 : mlAway - 4, mlHome: mlHome > 0 ? mlHome + 4 : mlHome - 4 };
-          g.odds.books.MGM = { spreadAway: aSpd, spreadAwayOdds: -112, spreadHome: hSpd, spreadHomeOdds: -108, total: tot, overOdds: -112, underOdds: -108, mlAway: mlAway > 0 ? mlAway - 2 : mlAway + 2, mlHome: mlHome > 0 ? mlHome - 2 : mlHome + 2 };
-        }
-      }));
-    }
-
-    function deriveLivePlayerPropsFromGame(game) {
-      if (game.isSample && game.props?.length > 0) return game.props;
+    function derivePlayersToWatch(game) {
+      if (game.isSample && game.playersToWatch?.length > 0) return game.playersToWatch;
       const outInjured = new Set((game.injuries || []).filter(i => ['Out', 'Doubtful'].includes(i.status)).map(i => i.player.toLowerCase()));
-      const candidates = [];
-
-      const addProp = (player, team, market, line, baseOdds, rationale) => {
-        if (!player || outInjured.has(player.toLowerCase())) return;
-        const dk = baseOdds;
-        const fd = baseOdds < 0 ? baseOdds + 4 : baseOdds + 10;
-        const mgm = baseOdds < 0 ? baseOdds - 2 : baseOdds - 5;
-        const consensusProb = +(oddsToImpliedProb(dk) * 0.4 + oddsToImpliedProb(fd) * 0.35 + oddsToImpliedProb(mgm) * 0.25).toFixed(3);
-        let scriptBoost = 0.038;
-        if (game.odds.total >= (game.sport === 'NHL' ? 6.5 : 47.5)) scriptBoost += 0.022;
-        if (!game.isIndoor && (game.weather?.wind || 0) >= 15 && market.toLowerCase().includes('rush')) scriptBoost += 0.028;
-        const tier = dk >= 240 ? 'longshot' : dk >= 100 ? 'plus' : 'value';
-        candidates.push({ player, team, market, line, dk, fd, mgm, consensusProb, scriptBoost: +scriptBoost.toFixed(3), tier, rationale });
-      };
+      const list = [];
 
       for (const l of (game.leaders || [])) {
         const match = l.player.match(/^(.+?)\s*\(([A-Z0-9]+)\)/);
         const pName = match ? match[1].trim() : l.player;
         const pTeam = match ? match[2].trim() : game.home.abbr;
-        const numMatch = (l.stat || '').match(/(\d+(\.\d+)?)/);
-        const val = numMatch ? parseFloat(numMatch[1]) : 0;
+        if (outInjured.has(pName.toLowerCase())) continue;
 
-        if (game.sport === 'NFL' || game.sport === 'NCAAF') {
-          if (l.cat.toUpperCase().includes('PASS')) {
-            const line = val > 80 ? +(Math.round(val * 0.92) + 0.5) : 234.5;
-            addProp(pName, pTeam, 'Passing Yards', line, -112, `Season leader pace (${l.stat}) vs ${game.odds.total} O/U`);
-          } else if (l.cat.toUpperCase().includes('RUSH')) {
-            const line = val > 25 ? +(Math.round(val * 0.88) + 0.5) : 64.5;
-            addProp(pName, pTeam, 'Rushing Yards', line, -108, `${game.weather?.wind >= 15 ? 'High wind run-heavy game script' : 'Primary backfield volume'} (${l.stat})`);
-          } else if (l.cat.toUpperCase().includes('REC')) {
-            const line = val > 25 ? +(Math.round(val * 0.86) + 0.5) : 68.5;
-            addProp(pName, pTeam, 'Receiving Yards', line, +105, `WR1 target share leader (${l.stat})`);
-          }
-        } else if (game.sport === 'NHL') {
-          addProp(pName, pTeam, 'Shots on Goal', 3.5, -118, `Top line & PP1 shot volume (${l.stat})`);
-          addProp(pName, pTeam, 'Anytime Goal Scorer', 0.5, +175, `High-danger scoring chance leader (${l.stat})`);
-        } else if (game.sport === 'MLB') {
-          if (l.cat.toUpperCase().includes('K') || l.cat.toUpperCase().includes('ERA') || l.cat.toUpperCase().includes('W')) {
-            addProp(pName, pTeam, 'Pitcher Strikeouts', 5.5, -115, `Rotation strikeout rate leader (${l.stat})`);
-          } else {
-            addProp(pName, pTeam, 'Total Bases', 1.5, +115, `Heart-of-order hard-hit leader (${l.stat})`);
-          }
-        }
+        list.push({
+          player: pName,
+          team: pTeam,
+          role: `${l.cat} Leader`,
+          projection: l.stat,
+          note: `Pacing ${pTeam} in ${l.cat.toLowerCase()} production entering this matchup`
+        });
       }
 
-      if (candidates.length === 0) {
-        if (game.sport === 'NHL') {
-          addProp(`${game.home.shortName} Top Center`, game.home.abbr, 'Shots on Goal', 3.5, -115, 'PP1 & top-6 even strength deployment');
-          addProp(`${game.away.shortName} Top Winger`, game.away.abbr, 'Player Points', 0.5, -125, `Projected ${game.odds.total} total pace`);
-        } else if (game.sport === 'MLB') {
-          addProp(`${game.home.shortName} #2 Hitter`, game.home.abbr, 'Total Bases', 1.5, +110, 'Platoon advantage at home park');
-        } else {
-          addProp(`${game.home.shortName} QB1`, game.home.abbr, 'Passing Yards', 238.5, -110, `Implied team total & ${game.odds.total} O/U`);
-          addProp(`${game.away.shortName} RB1`, game.away.abbr, 'Rushing Yards', 62.5, +102, 'Lead carry share in competitive spread');
-        }
+      if (list.length === 0) {
+        list.push(
+          { player: `${game.home.shortName} Top Scorer`, team: game.home.abbr, role: 'Home Focal Point', projection: `${game.home.ppg} Team PPG`, note: `Leading ${game.home.abbr} offensive attack at home` },
+          { player: `${game.away.shortName} Top Scorer`, team: game.away.abbr, role: 'Road Catalyst', projection: `${game.away.ppg} Team PPG`, note: `Key playmaker in ${game.away.abbr} road game plan` }
+        );
       }
 
-      return candidates.slice(0, 4);
+      return list.slice(0, 4);
     }
 
     async function fetchAllSportsNews(bypassCache = false) {
@@ -1564,7 +1483,10 @@
           const res = await safeFetchJson(ESPN_ENDPOINTS[s].standings, 5000, forceRefresh);
           if (res.ok) {
             const parsed = parseEspnStandings(res.data, s);
-            Object.assign(appState.standingsMap, parsed);
+            Object.assign(appState.standingsMap, parsed.map);
+            if (parsed.divisions.length > 0) {
+              appState.standingsTables[s] = parsed.divisions;
+            }
           }
         })
       );
@@ -1617,11 +1539,9 @@
         combinedGames = ensureFavoriteSpotlightCoverage(combinedGames);
       }
 
-      await hydrateCoreOddsForUpcoming(combinedGames);
-
       combinedGames = combinedGames.map(g => {
         const withDate = { ...g, localDate: getGameLocalIsoDate(g) };
-        return evaluateHandicappingModel(withDate);
+        return evaluateMatchupAnalytics(withDate);
       });
 
       const stateOrder = { in: 0, pre: 1, post: 2 };
@@ -1649,7 +1569,7 @@
       if (syncIcon) syncIcon.classList.remove('animate-spin');
       renderAll();
       fetchAllSportsNews(forceRefresh);
-      if (forceRefresh) showToast('Live scores, standings & odds synced');
+      if (forceRefresh) showToast('Live scores, standings & wire updated');
     }
 
     async function hydrateGameDetails(gameId) {
@@ -1738,30 +1658,7 @@
         };
       }
 
-      if (Array.isArray(data.pickcenter) && data.pickcenter.length > 0) {
-        const pc = data.pickcenter[0];
-        const totalLine = parseFloat(pc.overUnder) || game.odds.total;
-        const spreadVal = parseFloat(pc.spread);
-        let resolvedHomeSpread = !isNaN(spreadVal) ? spreadVal : game.odds.spread;
-        if (pc.details && typeof pc.details === 'string') {
-          const parts = pc.details.trim().split(/\s+/);
-          const detTeam = parts[0];
-          const detNum = parseFloat(parts[1]);
-          if (detTeam && !isNaN(detNum)) {
-            if (teamAbbrMatches(detTeam, game.home.abbr)) resolvedHomeSpread = detNum;
-            else if (teamAbbrMatches(detTeam, game.away.abbr)) resolvedHomeSpread = -detNum;
-          }
-        }
-        const mlHome = pc.homeTeamOdds?.moneyLine ?? game.odds.books.DK.mlHome;
-        const mlAway = pc.awayTeamOdds?.moneyLine ?? game.odds.books.DK.mlAway;
-        game.odds.total = totalLine;
-        game.odds.spread = resolvedHomeSpread;
-        game.odds.books.DK = { spreadAway: -resolvedHomeSpread, spreadAwayOdds: -110, spreadHome: resolvedHomeSpread, spreadHomeOdds: -110, total: totalLine, overOdds: -110, underOdds: -110, mlAway, mlHome };
-        game.odds.books.FD = { spreadAway: -resolvedHomeSpread, spreadAwayOdds: -108, spreadHome: resolvedHomeSpread, spreadHomeOdds: -112, total: totalLine, overOdds: -108, underOdds: -112, mlAway: mlAway > 0 ? mlAway + 4 : mlAway - 4, mlHome: mlHome > 0 ? mlHome + 4 : mlHome - 4 };
-        game.odds.books.MGM = { spreadAway: -resolvedHomeSpread, spreadAwayOdds: -112, spreadHome: resolvedHomeSpread, spreadHomeOdds: -108, total: totalLine, overOdds: -112, underOdds: -108, mlAway: mlAway > 0 ? mlAway - 2 : mlAway + 2, mlHome: mlHome > 0 ? mlHome - 2 : mlHome + 2 };
-      }
-
-      game.props = deriveLivePlayerPropsFromGame(game);
+      game.playersToWatch = derivePlayersToWatch(game);
 
       if (appState.activeGameCenterId === gameId) {
         renderGameCenterBody(game);
@@ -1769,27 +1666,11 @@
     }
 
     /****************************************************************************
-     * 6. HANDICAPPING & PLAYER PROP ENGINE
+     * 6. SPORTS MATCHUP & WIN PROBABILITY ANALYTICS ENGINE
      ****************************************************************************/
-    function oddsToImpliedProb(americanOdds) {
-      if (!americanOdds || americanOdds === 0) return 0.5;
-      if (americanOdds < 0) return (-americanOdds) / (-americanOdds + 100);
-      return 100 / (americanOdds + 100);
-    }
-
-    function formatOdds(odds) {
-      if (odds === null || odds === undefined || isNaN(odds)) return '-110';
-      return odds > 0 ? `+${odds}` : `${odds}`;
-    }
-
-    function formatSpread(val) {
-      if (val === 0) return 'PK';
-      return val > 0 ? `+${val}` : `${val}`;
-    }
-
-    function evaluateHandicappingModel(game) {
-      const { home, away, sport, weather, isIndoor, odds } = game;
-      const rationale = [];
+    function evaluateMatchupAnalytics(game) {
+      const { home, away, sport, weather, isIndoor, state } = game;
+      const storylines = [];
 
       const homeNet = (home.ppg - home.papg) * 0.78;
       const awayNet = (away.ppg - away.papg) * 0.78;
@@ -1798,93 +1679,100 @@
       let streakAdj = 0;
       if (home.streak?.startsWith('W') && parseInt(home.streak.slice(1)) >= 3) {
         streakAdj += sport === 'NHL' ? 0.15 : 1.1;
-        rationale.push(`${home.abbr} hot streak (${home.streak})`);
+        storylines.push(`${home.shortName} enter on a ${home.streak} hot streak`);
       }
       if (away.streak?.startsWith('W') && parseInt(away.streak.slice(1)) >= 3) {
         streakAdj -= sport === 'NHL' ? 0.15 : 1.1;
-        rationale.push(`${away.abbr} momentum (${away.streak})`);
+        storylines.push(`${away.shortName} bring ${away.streak} momentum on the road`);
       }
 
-      let rankAdj = 0;
-      if (sport === 'NCAAF' && home.rank && !away.rank && home.rank <= 10) {
-        rankAdj -= 1.2;
-        rationale.push(`Top-10 ranked favorite lookahead spot`);
+      let liveScoreBonus = 0;
+      if (state === 'in') {
+        const diff = home.score - away.score;
+        const mult = sport === 'NHL' ? 0.85 : sport === 'MLB' ? 0.7 : 0.25;
+        liveScoreBonus = diff * mult;
+      } else if (state === 'post') {
+        liveScoreBonus = home.score > away.score ? 25 : -25;
       }
 
-      const projectedHomeMargin = (homeNet - awayNet) + hfa + streakAdj + rankAdj;
-      const marketHomeSpread = odds.spread;
-      const spreadEdgePts = projectedHomeMargin + marketHomeSpread;
+      const projectedMargin = (homeNet - awayNet) + hfa + streakAdj + liveScoreBonus;
+      const scale = sport === 'NHL' ? 22 : sport === 'MLB' ? 18 : 3.6;
+      const rawHomeProb = 50 + projectedMargin * scale;
+      const homeWinProb = state === 'post'
+        ? (home.score > away.score ? 100 : 0)
+        : Math.round(Math.min(92, Math.max(8, rawHomeProb)));
+      const awayWinProb = 100 - homeWinProb;
 
-      const scaleFactor = sport === 'NHL' ? 14 : sport === 'MLB' ? 11 : 3.2;
-      let sideConf = Math.round(Math.min(82, Math.max(51, 52 + Math.abs(spreadEdgePts) * scaleFactor)));
-      const sidePickTeam = spreadEdgePts >= 0 ? home : away;
-      const sidePickLine = spreadEdgePts >= 0 ? formatSpread(marketHomeSpread) : formatSpread(-marketHomeSpread);
-      const sidePickLabel = `${sidePickTeam.abbr} ${sidePickLine}`;
+      const favoredTeam = homeWinProb >= awayWinProb ? home : away;
+      const favoredProb = Math.max(homeWinProb, awayWinProb);
 
-      if (Math.abs(spreadEdgePts) >= (sport === 'NHL' ? 0.35 : 2.0)) {
-        rationale.unshift(`Model projects ${sidePickTeam.abbr} ${Math.abs(spreadEdgePts).toFixed(1)} pts better than market`);
+      if (state !== 'post' && Math.abs(homeWinProb - awayWinProb) >= 14) {
+        storylines.unshift(`${favoredTeam.shortName} hold a ${favoredProb}% win probability edge`);
       }
 
-      const expectedTotalRaw = ((home.ppg + away.papg) / 2) + ((away.ppg + home.papg) / 2);
-      let weatherTotalAdj = 0;
+      let projHomeScore = (home.ppg + away.papg) / 2 + (hfa / 2);
+      let projAwayScore = (away.ppg + home.papg) / 2 - (hfa / 2);
+
       if (!isIndoor && (sport === 'NFL' || sport === 'NCAAF' || sport === 'MLB')) {
         if (weather.wind >= 15) {
-          weatherTotalAdj -= sport === 'MLB' ? 0.65 : 3.4;
-          rationale.push(`Wind alert (${weather.wind} mph) suppresses scoring`);
+          const penalty = sport === 'MLB' ? 0.35 : 1.8;
+          projHomeScore -= penalty;
+          projAwayScore -= penalty;
+          storylines.push(`Wind alert (${weather.wind} mph) favors ground game & defense`);
         }
         if (weather.precip >= 45) {
-          weatherTotalAdj -= sport === 'MLB' ? 0.4 : 2.1;
-          rationale.push(`Precipitation (${weather.precip}%) slows tempo`);
+          const penalty = sport === 'MLB' ? 0.25 : 1.2;
+          projHomeScore -= penalty;
+          projAwayScore -= penalty;
+          storylines.push(`Wet turf/conditions (${weather.precip}% precip) may slow pace`);
         }
       }
 
-      const projectedTotal = expectedTotalRaw + weatherTotalAdj;
-      const totalEdgePts = projectedTotal - odds.total;
-      const totalScale = sport === 'NHL' ? 16 : sport === 'MLB' ? 13 : 3.4;
-      let ouConf = Math.round(Math.min(84, Math.max(51, 52 + Math.abs(totalEdgePts) * totalScale)));
-      const ouDirection = totalEdgePts >= 0 ? 'OVER' : 'UNDER';
-      const ouPickLabel = `${ouDirection} ${odds.total}`;
+      const roundDigits = sport === 'NHL' || sport === 'MLB' ? 1 : 0;
+      projHomeScore = +Math.max(0, projHomeScore).toFixed(roundDigits);
+      projAwayScore = +Math.max(0, projAwayScore).toFixed(roundDigits);
+      const projCombined = +(projHomeScore + projAwayScore).toFixed(roundDigits);
 
-      if (Math.abs(totalEdgePts) >= (sport === 'NHL' ? 0.35 : 2.2)) {
-        rationale.unshift(`Projected total ${projectedTotal.toFixed(1)} vs ${odds.total} (${Math.abs(totalEdgePts).toFixed(1)} edge)`);
+      const leagueAvgTotal = sport === 'NHL' ? 6.1 : sport === 'MLB' ? 8.8 : sport === 'NCAAF' ? 54.0 : 44.5;
+      let paceLabel = 'Balanced Tempo';
+      let isHighScoring = false;
+      if (projCombined >= leagueAvgTotal * 1.1) {
+        paceLabel = 'High-Scoring Shootout';
+        isHighScoring = true;
+        storylines.unshift(`High-powered offenses project ${projCombined} combined ${sport === 'NHL' ? 'goals' : sport === 'MLB' ? 'runs' : 'points'}`);
+      } else if (projCombined <= leagueAvgTotal * 0.88) {
+        paceLabel = 'Defensive Battle';
+        storylines.unshift(`Stingy defenses project a tight, low-scoring battle`);
       }
 
-      const isTotalTopEdge = ouConf >= 65 && ouConf >= sideConf;
-      const isRecommendedPlay = sideConf >= 63 || ouConf >= 63;
+      const isMarqueeGame =
+        isFavoriteGame(game) ||
+        game.away.rank !== null ||
+        game.home.rank !== null ||
+        Math.abs(homeWinProb - awayWinProb) <= 10 ||
+        isHighScoring;
 
-      const outInjuries = (game.injuries || []).filter(i => i.status === 'Out' || i.status === 'Doubtful');
-      const liveProps = deriveLivePlayerPropsFromGame(game);
-      const filteredProps = liveProps.filter(p => !outInjuries.some(inj => inj.player.toLowerCase() === p.player.toLowerCase()));
-
-      const analyzedProps = filteredProps.map(p => {
-        const bestOdds = Math.max(p.dk, p.fd, p.mgm);
-        const bestBook = bestOdds === p.dk ? 'DK' : bestOdds === p.fd ? 'FD' : 'MGM';
-        const bestImplied = oddsToImpliedProb(bestOdds);
-        const trueProb = Math.min(0.85, p.consensusProb + (p.scriptBoost || 0.03));
-        const edgePct = +((trueProb - bestImplied) * 100).toFixed(1);
-        const fitPct = Math.round(Math.min(94, Math.max(58, 66 + (p.scriptBoost || 0.03) * 280)));
-        return { ...p, bestOdds, bestBook, edgePct, fitPct };
-      });
-
-      game.model = {
-        sideConf,
-        sidePickLabel,
-        sidePickTeam: sidePickTeam.abbr,
-        ouConf,
-        ouDirection,
-        ouPickLabel,
-        projectedTotal: +projectedTotal.toFixed(1),
-        isTotalTopEdge,
-        isRecommendedPlay,
-        rationale: rationale.slice(0, 3),
-        analyzedProps,
+      game.analytics = {
+        homeWinProb,
+        awayWinProb,
+        favoredTeam: favoredTeam.abbr,
+        favoredName: favoredTeam.shortName,
+        favoredProb,
+        projHomeScore,
+        projAwayScore,
+        projCombined,
+        paceLabel,
+        isHighScoring,
+        isMarqueeGame,
+        storylines: storylines.slice(0, 3),
+        playersToWatch: derivePlayersToWatch(game),
       };
 
       return game;
     }
 
     /****************************************************************************
-     * 7. RENDERING: FAVORITES, DATE STRIP, SCOREBOARD & CARDS
+     * 7. RENDERING: FAVORITES, DATE STRIP, SCOREBOARD, STANDINGS & CARDS
      ****************************************************************************/
     function isFavoriteGame(game) {
       return appState.prefs.favorites.some(
@@ -1920,7 +1808,9 @@
       renderFavoriteTickers();
       renderDateStrip();
       renderScoreboard();
-      if (appState.activeMainView === 'news') {
+      if (appState.activeMainView === 'standings') {
+        renderStandingsView();
+      } else if (appState.activeMainView === 'news') {
         renderNewsView();
       } else if (appState.activeMainView === 'record') {
         renderRecordView();
@@ -2051,8 +1941,8 @@
     function renderScoreboard() {
       const isCompact = appState.prefs.density === 'compact';
 
-      document.getElementById('modeIndicatorLabel').textContent = isCompact ? 'Compact Scoreboard Mode' : 'Full Handicapping Mode';
-      document.getElementById('switchDensityText').textContent = isCompact ? 'Full Handicapping' : 'Compact Scoreboard';
+      document.getElementById('modeIndicatorLabel').textContent = isCompact ? 'Compact Scoreboard Mode' : 'Matchup Breakdown View';
+      document.getElementById('switchDensityText').textContent = isCompact ? 'Matchup Breakdown' : 'Compact Scoreboard';
       document.getElementById('modeIndicatorDot').className = `w-2 h-2 rounded-full ${isCompact ? 'bg-blue-400' : 'bg-emerald-400'}`;
 
       const pinnedEntries = getPinnedFavoriteMatchups();
@@ -2093,8 +1983,8 @@
         filtered = filtered.filter(g => getGameLocalIsoDate(g) === targetIso);
       }
 
-      if (appState.recOnly) {
-        filtered = filtered.filter(g => g.model?.isRecommendedPlay);
+      if (appState.marqueeOnly) {
+        filtered = filtered.filter(g => g.analytics?.isMarqueeGame);
       }
       if (appState.top25Only) {
         filtered = filtered.filter(g => g.away.rank !== null || g.home.rank !== null);
@@ -2104,15 +1994,15 @@
       }
 
       const headingMap = {
-        ALL: 'All Sports Slate',
+        ALL: 'All Sports Scoreboard',
         MY_TEAMS: '⭐ My Teams Matchups',
         LIVE: 'Live In-Progress Games',
-        NFL: 'NFL Scoreboard & Edges',
-        NHL: 'NHL Scoreboard & Edges',
+        NFL: 'NFL Scoreboard & Matchups',
+        NHL: 'NHL Scoreboard & Matchups',
         NCAAF: 'NCAAF FBS Scoreboard',
-        MLB: 'MLB Scoreboard & Edges',
+        MLB: 'MLB Scoreboard & Matchups',
       };
-      const baseHeading = headingMap[appState.sportFilter] || 'Slate';
+      const baseHeading = headingMap[appState.sportFilter] || 'Scoreboard';
       let dateHeadingSuffix = '';
       if (appState.dateFilter === 'all') {
         dateHeadingSuffix = ' • Full 8-Day Slate';
@@ -2147,19 +2037,28 @@
       const isFav = isFavoriteGame(game);
       const isLive = game.state === 'in';
       const isPost = game.state === 'post';
-      const m = game.model;
+      const a = game.analytics;
 
       const borderClass = isLive
-        ? 'border-rose-500/40 shadow-lg shadow-rose-950/20'
+        ? 'border-rose-500/45 shadow-lg shadow-rose-950/25'
         : isSpotlight || isFav
-          ? 'border-amber-500/35'
-          : 'border-[#1a2234] hover:border-[#2c3b57]';
+          ? 'border-amber-500/40'
+          : 'border-white/[0.08] hover:border-white/20';
+
+      const favTeamObj = isFav
+        ? (appState.prefs.favorites.some(f => f.sport === game.sport && teamAbbrMatches(f.abbr, game.home.abbr)) ? game.home : game.away)
+        : null;
+      const favMeta = favTeamObj ? getTeamMeta(game.sport, favTeamObj.abbr) : null;
+      const favAccentColor = favTeamObj?.color || favMeta?.color || '#f59e0b';
+      const cardAccentStyle = (isSpotlight || isFav)
+        ? `style="box-shadow: inset 0 2px 0 0 ${favAccentColor}, 0 8px 24px -8px rgba(0,0,0,0.6);"`
+        : '';
 
       const statePill = isLive
         ? `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-400 text-[10px] font-extrabold uppercase tracking-wider"><span class="w-1.5 h-1.5 rounded-full bg-rose-500 live-dot"></span>${game.statusText}</span>`
         : isPost
           ? `<span class="px-2 py-0.5 rounded-md bg-[#1a2234] text-slate-300 text-[10px] font-bold uppercase">${game.statusText}</span>`
-          : `<span class="px-2 py-0.5 rounded-md bg-blue-500/10 text-blue-300 text-[10px] font-mono font-bold">${game.statusText}</span>`;
+          : `<span class="px-2 py-0.5 rounded-md bg-blue-500/15 text-blue-300 text-[10px] font-mono font-bold">${game.statusText}</span>`;
 
       const weatherIcon = getWeatherSkyIcon(game.weather, game.isIndoor);
       const isWindyOrWet = !game.isIndoor && (game.weather.wind >= 15 || game.weather.precip >= 45);
@@ -2172,7 +2071,7 @@
 
       if (isCompact) {
         return `
-          <div onclick="openGameCenter('${game.id}')" class="cursor-pointer bg-[#121826] border ${borderClass} rounded-2xl p-3.5 transition active:scale-[0.99] space-y-2.5">
+          <div onclick="openGameCenter('${game.id}')" ${cardAccentStyle} class="cursor-pointer broadcast-card border ${borderClass} rounded-2xl p-3.5 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-1.5 min-w-0">
                 <span class="text-[10px] font-black uppercase px-1.5 py-0.5 rounded bg-[#1a2234] text-slate-300 shrink-0">${game.sport}</span>
@@ -2190,7 +2089,7 @@
                   <span class="font-bold text-sm truncate ${awayWon ? 'text-white' : isPost ? 'text-slate-400' : 'text-slate-100'}">${game.away.name}</span>
                   <span class="text-[11px] font-mono text-slate-500 shrink-0">${game.away.record}</span>
                 </div>
-                <span class="font-mono font-black text-base tabular-nums ${awayWon || isLive ? 'text-white' : 'text-slate-400'}">${game.state === 'pre' ? formatSpread(-game.odds.spread) : game.away.score}</span>
+                <span class="font-mono font-black text-base tabular-nums ${awayWon || isLive ? 'text-white' : 'text-slate-400'}">${game.state === 'pre' ? a.awayWinProb + '%' : game.away.score}</span>
               </div>
               <div class="flex items-center justify-between">
                 <div class="flex items-center gap-2 min-w-0">
@@ -2199,11 +2098,11 @@
                   <span class="font-bold text-sm truncate ${homeWon ? 'text-white' : isPost ? 'text-slate-400' : 'text-slate-100'}">${game.home.name}</span>
                   <span class="text-[11px] font-mono text-slate-500 shrink-0">${game.home.record}</span>
                 </div>
-                <span class="font-mono font-black text-base tabular-nums ${homeWon || isLive ? 'text-white' : 'text-slate-400'}">${game.state === 'pre' ? 'O/U ' + game.odds.total : game.home.score}</span>
+                <span class="font-mono font-black text-base tabular-nums ${homeWon || isLive ? 'text-white' : 'text-slate-400'}">${game.state === 'pre' ? a.homeWinProb + '%' : game.home.score}</span>
               </div>
             </div>
 
-            <div class="pt-1.5 border-t border-[#1a2234]/80 flex items-center justify-between gap-2 text-[10px] text-slate-400">
+            <div class="pt-1.5 border-t border-white/[0.06] flex items-center justify-between gap-2 text-[10px] text-slate-400">
               <span class="truncate">📺 ${game.broadcast}</span>
               <span class="truncate text-slate-500">📻 ${game.radio.split('•')[0].trim()}</span>
             </div>
@@ -2211,35 +2110,34 @@
         `;
       }
 
-      const topTotalBanner = m.isTotalTopEdge
+      const shootoutBanner = a.isHighScoring && !isPost
         ? `
-          <div onclick="event.stopPropagation(); openLogPlayModal('${game.sport}', '${game.away.abbr} @ ${game.home.abbr}', 'Total', '${m.ouPickLabel}', 'DK', -110, '${m.rationale[0] || ''}')" class="cursor-pointer rounded-xl bg-gradient-to-r from-purple-950/90 via-indigo-950/80 to-amber-950/60 border border-purple-500/40 px-3 py-2 flex items-center justify-between gap-2 hover:border-amber-400/60 transition">
+          <div class="rounded-xl bg-gradient-to-r from-indigo-950/90 via-purple-950/70 to-amber-950/50 border border-indigo-500/40 px-3 py-2 flex items-center justify-between gap-2">
             <div class="flex items-center gap-2 min-w-0">
-              <span class="text-xs">🔥</span>
+              <span class="text-xs">⚡</span>
               <div class="truncate">
-                <span class="text-[10px] font-black uppercase tracking-wider text-amber-300">Top Total Edge: </span>
-                <span class="text-xs font-extrabold text-white">${m.ouPickLabel}</span>
-                <span class="text-[10px] font-mono text-purple-300 ml-1">(${m.ouConf}% Conf)</span>
+                <span class="text-[10px] font-black uppercase tracking-wider text-amber-300">High-Scoring Matchup: </span>
+                <span class="text-xs font-extrabold text-white">Proj. ${a.projAwayScore} – ${a.projHomeScore}</span>
               </div>
             </div>
-            <span class="text-[10px] font-extrabold px-2 py-0.5 rounded bg-amber-400 text-slate-950 shrink-0">+ Log</span>
+            <span class="text-[10px] font-mono font-bold text-indigo-300 shrink-0">${a.paceLabel}</span>
           </div>
         `
         : '';
 
       const situationStrip = game.situation
-        ? `<div class="text-[11px] font-medium px-2.5 py-1.5 rounded-lg bg-[#0d121d] border border-[#1a2234] text-slate-300 truncate">${game.situation}</div>`
+        ? `<div class="text-[11px] font-medium px-2.5 py-1.5 rounded-lg bg-[#090d16] border border-white/[0.06] text-slate-300 truncate">${game.situation}</div>`
         : '';
 
       const leaderStrip = game.leaders.length > 0
         ? `<div class="flex items-center gap-2 overflow-x-auto no-scrollbar text-[10px] text-slate-400 pt-0.5">
-            ${game.leaders.slice(0, 2).map(l => `<span class="px-2 py-0.5 rounded bg-[#0e1420] border border-[#1a2234] whitespace-nowrap"><strong class="text-slate-200">${l.cat}:</strong> ${l.player} (${l.stat})</span>`).join('')}
+            ${game.leaders.slice(0, 2).map(l => `<span class="px-2 py-0.5 rounded bg-[#0a0e18] border border-white/[0.06] whitespace-nowrap"><strong class="text-slate-200">${l.cat}:</strong> ${l.player} (${l.stat})</span>`).join('')}
           </div>`
         : '';
 
       return `
-        <div onclick="openGameCenter('${game.id}')" class="cursor-pointer bg-[#121826] border ${borderClass} rounded-2xl p-4 transition flex flex-col justify-between gap-3 hover:shadow-xl">
-          <!-- Card Header -->
+        <div onclick="openGameCenter('${game.id}')" ${cardAccentStyle} class="cursor-pointer broadcast-card border ${borderClass} rounded-2xl p-4 flex flex-col justify-between gap-3">
+          <!-- Card Header: Sport, Weather & Broadcast -->
           <div class="space-y-1.5">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-1.5 min-w-0">
@@ -2275,7 +2173,7 @@
               </div>
               <div class="text-right shrink-0">
                 ${game.state === 'pre'
-                  ? `<span class="font-mono text-xs font-bold px-2 py-1 rounded-lg bg-[#1a2234] text-slate-200">${formatSpread(-game.odds.spread)}</span>`
+                  ? `<span class="font-mono text-xs font-bold px-2 py-1 rounded-lg bg-[#1a2234] text-slate-300">Proj ${a.projAwayScore}</span>`
                   : `<span class="font-mono font-black text-xl tabular-nums ${awayWon || isLive ? 'text-white' : 'text-slate-400'}">${game.away.score}</span>`
                 }
               </div>
@@ -2299,7 +2197,7 @@
               </div>
               <div class="text-right shrink-0">
                 ${game.state === 'pre'
-                  ? `<span class="font-mono text-xs font-bold px-2 py-1 rounded-lg bg-[#1a2234] text-slate-200">O/U ${game.odds.total}</span>`
+                  ? `<span class="font-mono text-xs font-bold px-2 py-1 rounded-lg bg-[#1a2234] text-slate-300">Proj ${a.projHomeScore}</span>`
                   : `<span class="font-mono font-black text-xl tabular-nums ${homeWon || isLive ? 'text-white' : 'text-slate-400'}">${game.home.score}</span>`
                 }
               </div>
@@ -2308,46 +2206,110 @@
 
           ${situationStrip}
           ${leaderStrip}
-          ${topTotalBanner}
+          ${shootoutBanner}
 
-          <!-- Dual Confidence Meters (Side % & O/U %) -->
-          <div class="pt-2.5 border-t border-[#1a2234] grid grid-cols-2 gap-2.5">
-            <!-- Side Edge -->
-            <div class="bg-[#0d121d] rounded-xl p-2.5 border border-[#1a2234]">
-              <div class="flex items-center justify-between text-[10px] mb-1">
-                <span class="font-bold text-slate-400 uppercase">Side Lean</span>
-                <span class="font-mono font-extrabold ${m.sideConf >= 65 ? 'text-emerald-400' : 'text-slate-300'}">${m.sideConf}%</span>
-              </div>
-              <div class="w-full h-1.5 bg-[#1a2234] rounded-full overflow-hidden mb-1.5">
-                <div class="h-full rounded-full ${m.sideConf >= 65 ? 'bg-emerald-400' : 'bg-blue-400'}" style="width: ${m.sideConf}%"></div>
-              </div>
-              <div class="flex items-center justify-between gap-1">
-                <span class="text-[11px] font-extrabold text-white truncate">${m.sidePickLabel}</span>
-                <button onclick="event.stopPropagation(); openLogPlayModal('${game.sport}', '${game.away.abbr} @ ${game.home.abbr}', 'Spread', '${m.sidePickLabel}', 'DK', -110, '${m.rationale[0] || ''}')" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#1a2234] hover:bg-emerald-500 hover:text-slate-950 text-emerald-400 transition shrink-0">+ Log</button>
-              </div>
+          <!-- Win Probability Tug-of-War & Pick'em Action -->
+          <div class="pt-2.5 border-t border-[#1a2234] space-y-2">
+            <div class="flex items-center justify-between text-[10px] font-mono">
+              <span class="font-bold ${a.awayWinProb >= a.homeWinProb ? 'text-emerald-400' : 'text-slate-400'}">${game.away.abbr} ${a.awayWinProb}%</span>
+              <span class="uppercase tracking-wider text-slate-500 font-sans font-bold">${isPost ? 'Final Result' : isLive ? 'Live Win Prob' : 'Matchup Win Prob'}</span>
+              <span class="font-bold ${a.homeWinProb > a.awayWinProb ? 'text-emerald-400' : 'text-slate-400'}">${a.homeWinProb}% ${game.home.abbr}</span>
             </div>
-
-            <!-- Total O/U Edge -->
-            <div class="bg-[#0d121d] rounded-xl p-2.5 border ${m.ouConf >= 65 ? 'border-purple-500/40' : 'border-[#1a2234]'}">
-              <div class="flex items-center justify-between text-[10px] mb-1">
-                <span class="font-bold text-slate-400 uppercase">Total O/U</span>
-                <span class="font-mono font-extrabold ${m.ouConf >= 65 ? 'text-purple-300' : 'text-slate-300'}">${m.ouConf}%</span>
-              </div>
-              <div class="w-full h-1.5 bg-[#1a2234] rounded-full overflow-hidden mb-1.5">
-                <div class="h-full rounded-full ${m.ouConf >= 65 ? 'bg-purple-400' : 'bg-indigo-400'}" style="width: ${m.ouConf}%"></div>
-              </div>
-              <div class="flex items-center justify-between gap-1">
-                <span class="text-[11px] font-extrabold ${m.ouConf >= 65 ? 'text-purple-200' : 'text-white'} truncate">${m.ouPickLabel}</span>
-                <button onclick="event.stopPropagation(); openLogPlayModal('${game.sport}', '${game.away.abbr} @ ${game.home.abbr}', 'Total', '${m.ouPickLabel}', 'DK', -110, '${m.rationale[0] || ''}')" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#1a2234] hover:bg-purple-500 hover:text-white text-purple-300 transition shrink-0">+ Log</button>
-              </div>
+            <div class="w-full h-1.5 bg-[#1a2234] rounded-full overflow-hidden flex">
+              <div class="h-full bg-blue-500 transition-all duration-300" style="width: ${a.awayWinProb}%"></div>
+              <div class="h-full bg-emerald-400 transition-all duration-300" style="width: ${a.homeWinProb}%"></div>
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-0.5">
+              <span class="text-[11px] text-slate-300 truncate">
+                ${a.storylines[0] || `${a.favoredName} favored (${a.favoredProb}%)`}
+              </span>
+              ${!isPost ? `
+                <button onclick="event.stopPropagation(); openLogPlayModal('${game.sport}', '${game.away.abbr} @ ${game.home.abbr}', 'Game Winner', '${a.favoredName} to Win', 3, '${(a.storylines[0] || '').replace(/'/g, "\\'")}')" class="text-[10px] font-extrabold px-2 py-1 rounded-lg bg-[#1a2234] hover:bg-emerald-500 hover:text-slate-950 text-emerald-400 transition shrink-0">
+                  + Pick ${a.favoredTeam}
+                </button>
+              ` : ''}
             </div>
           </div>
         </div>
       `;
     }
 
+    function setStandingsSport(sport) {
+      appState.standingsSport = sport;
+      document.querySelectorAll('.st-sport-btn').forEach(btn => {
+        const s = btn.getAttribute('data-stsport');
+        if (s === sport) {
+          btn.className = 'st-sport-btn px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-500 text-slate-950 transition';
+        } else {
+          btn.className = 'st-sport-btn px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[#121826] text-slate-300 hover:text-white transition';
+        }
+      });
+      renderStandingsView();
+    }
+
+    function renderStandingsView() {
+      const container = document.getElementById('standingsContainer');
+      if (!container) return;
+      const sport = appState.standingsSport;
+      const divisions = appState.standingsTables[sport] || [];
+
+      if (divisions.length === 0) {
+        container.innerHTML = `
+          <div class="col-span-full bg-[#121826] border border-[#1a2234] rounded-2xl p-8 text-center space-y-2">
+            <p class="text-sm font-bold text-white">Standings Syncing for ${sport}</p>
+            <p class="text-xs text-slate-400">Tap ⟳ Sync in the header to refresh live division tables from ESPN.</p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = divisions.map(div => `
+        <div class="bg-[#121826] border border-[#1a2234] rounded-2xl overflow-hidden">
+          <div class="px-4 py-3 bg-[#0e131f] border-b border-[#1a2234] flex items-center justify-between">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-white">${div.title}</h3>
+            <span class="text-[10px] font-mono text-slate-400">${sport}</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left font-mono text-xs">
+              <thead>
+                <tr class="text-[10px] uppercase text-slate-400 border-b border-[#1a2234]">
+                  <th class="py-2 px-3 font-sans">Team</th>
+                  <th class="py-2 px-2 text-center">W-L</th>
+                  <th class="py-2 px-2 text-center">${sport === 'NHL' ? 'PTS' : 'PCT'}</th>
+                  <th class="py-2 px-2 text-center">PPG</th>
+                  <th class="py-2 px-2 text-center">PAPG</th>
+                  <th class="py-2 px-2 text-center">DIFF</th>
+                  <th class="py-2 px-3 text-right">STRK</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[#1a2234]/70">
+                ${div.rows.map(r => {
+                  const isFav = appState.prefs.favorites.some(f => f.sport === sport && teamAbbrMatches(f.abbr, r.abbr));
+                  return `
+                    <tr class="${isFav ? 'bg-amber-500/10' : 'hover:bg-[#161e2f]'}">
+                      <td class="py-2 px-3 font-sans font-bold text-white flex items-center gap-2 whitespace-nowrap">
+                        ${renderTeamLogo(sport, { abbr: r.abbr, logo: r.logo }, 'w-5 h-5')}
+                        <span>${r.name}</span>
+                        ${isFav ? '<span class="text-amber-400 text-[10px]">⭐</span>' : ''}
+                      </td>
+                      <td class="py-2 px-2 text-center text-slate-200 font-bold">${r.record}</td>
+                      <td class="py-2 px-2 text-center text-slate-300">${sport === 'NHL' && r.pts !== null ? r.pts : r.winPct}</td>
+                      <td class="py-2 px-2 text-center text-slate-300">${r.ppg}</td>
+                      <td class="py-2 px-2 text-center text-slate-300">${r.papg}</td>
+                      <td class="py-2 px-2 text-center font-bold ${String(r.diff).startsWith('+') ? 'text-emerald-400' : String(r.diff).startsWith('-') ? 'text-rose-400' : 'text-slate-300'}">${r.diff}</td>
+                      <td class="py-2 px-3 text-right font-bold ${String(r.streak).startsWith('W') ? 'text-emerald-400' : 'text-slate-400'}">${r.streak}</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `).join('');
+    }
+
     /****************************************************************************
-     * 8. GAME CENTER DRAWER (BOX SCORE, SCORING SUMMARY, WEATHER, ODDS & PROPS)
+     * 8. GAME CENTER DRAWER (BOX SCORE, SCORING SUMMARY, WEATHER & PROJECTIONS)
      ****************************************************************************/
     function openGameCenter(gameId) {
       const game = appState.games.find(g => g.id === gameId);
@@ -2368,6 +2330,7 @@
         </div>
       `;
 
+      const a = game.analytics;
       document.getElementById('gcHeroScoreboard').innerHTML = `
         <div class="grid grid-cols-3 items-center text-center gap-2">
           <div class="flex flex-col items-center">
@@ -2376,10 +2339,10 @@
             <span class="text-[11px] font-mono text-slate-400">${game.away.record} ${game.away.homeRoadSplit ? '• ' + game.away.homeRoadSplit : ''}</span>
             <span class="text-2xl sm:text-3xl font-black font-mono text-white mt-1 tabular-nums">${game.state === 'pre' ? '-' : game.away.score}</span>
           </div>
-          <div class="space-y-1">
+          <div class="space-y-1.5">
             <span class="inline-block px-2.5 py-1 rounded-lg bg-[#1a2234] text-xs font-extrabold ${game.state === 'in' ? 'text-rose-400' : 'text-slate-200'}">${game.statusText}</span>
-            <p class="text-[11px] font-mono text-slate-400">Line: ${game.home.abbr} ${formatSpread(game.odds.spread)}</p>
-            <p class="text-[11px] font-mono text-slate-400">Total: ${game.odds.total}</p>
+            <p class="text-[11px] font-mono text-emerald-400 font-bold">${a.favoredName} ${a.favoredProb}%</p>
+            <p class="text-[10px] font-mono text-slate-400">Proj: ${a.projAwayScore} – ${a.projHomeScore}</p>
           </div>
           <div class="flex flex-col items-center">
             ${renderTeamLogo(game.sport, game.home, 'w-12 h-12 mb-1.5')}
@@ -2403,7 +2366,7 @@
 
     function switchGameCenterTab(tabName) {
       appState.activeGameCenterTab = tabName;
-      ['boxscore', 'injuries', 'oddsprops'].forEach(t => {
+      ['boxscore', 'injuries', 'projections'].forEach(t => {
         const btn = document.getElementById(`gcTabBtn-${t}`);
         if (!btn) return;
         if (t === tabName) {
@@ -2419,6 +2382,7 @@
     function renderGameCenterBody(game) {
       const container = document.getElementById('gcBodyContent');
       const tab = appState.activeGameCenterTab;
+      const a = game.analytics;
 
       if (tab === 'boxscore') {
         const periods = Math.max(
@@ -2435,17 +2399,41 @@
           : [
               { label: 'Scoring Avg (PPG)', away: game.away.ppg, home: game.home.ppg },
               { label: 'Allowed Avg (PAPG)', away: game.away.papg, home: game.home.papg },
-              { label: 'Model Projected Total', away: '-', home: game.model.projectedTotal },
+              { label: 'Projected Score', away: a.projAwayScore, home: a.projHomeScore },
             ];
+
+        const renderSplitStatBar = (s) => {
+          const aNum = parseFloat(String(s.away).replace(/[^0-9.]/g, ''));
+          const hNum = parseFloat(String(s.home).replace(/[^0-9.]/g, ''));
+          let aPct = 50;
+          let hPct = 50;
+          if (!isNaN(aNum) && !isNaN(hNum) && (aNum + hNum) > 0) {
+            aPct = Math.round((aNum / (aNum + hNum)) * 100);
+            hPct = 100 - aPct;
+          }
+          return `
+            <div class="space-y-1 py-1.5 border-b border-white/[0.05] last:border-0">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-mono font-extrabold text-blue-300 w-1/4">${s.away}</span>
+                <span class="text-slate-400 font-semibold text-center flex-1 text-[11px]">${s.label}</span>
+                <span class="font-mono font-extrabold text-emerald-300 w-1/4 text-right">${s.home}</span>
+              </div>
+              <div class="w-full h-1.5 bg-[#080b11] rounded-full overflow-hidden flex gap-0.5">
+                <div class="h-full bg-blue-500 rounded-l-full" style="width: ${aPct}%"></div>
+                <div class="h-full bg-emerald-400 rounded-r-full" style="width: ${hPct}%"></div>
+              </div>
+            </div>
+          `;
+        };
 
         const scoringPlaysHtml = game.scoringPlays && game.scoringPlays.length > 0
           ? `
-            <div class="bg-[#121826] border border-[#1a2234] rounded-2xl p-4 space-y-2.5">
+            <div class="bg-[#101520] border border-white/[0.08] rounded-2xl p-4 space-y-2.5">
               <div class="flex items-center justify-between">
                 <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-300">Scoring Summary</h4>
                 <span class="text-[10px] font-mono text-slate-400">${game.scoringPlays.length} scoring plays</span>
               </div>
-              <div class="divide-y divide-[#1a2234]">
+              <div class="divide-y divide-white/[0.06]">
                 ${game.scoringPlays.map(sp => `
                   <div class="py-2.5 flex items-start justify-between gap-3 text-xs">
                     <div class="flex items-start gap-2.5 min-w-0">
@@ -2458,7 +2446,7 @@
                         <p class="text-slate-300 mt-0.5 leading-snug">${sp.text}</p>
                       </div>
                     </div>
-                    <div class="font-mono font-extrabold text-[11px] px-2 py-1 rounded bg-[#0d121d] border border-[#1a2234] text-emerald-400 shrink-0 tabular-nums">
+                    <div class="font-mono font-extrabold text-[11px] px-2 py-1 rounded bg-[#080b11] border border-white/[0.08] text-emerald-400 shrink-0 tabular-nums">
                       ${sp.awayScore}-${sp.homeScore}
                     </div>
                   </div>
@@ -2467,7 +2455,7 @@
             </div>
           `
           : `
-            <div class="bg-[#121826] border border-[#1a2234] rounded-2xl p-4 text-xs text-slate-400">
+            <div class="bg-[#101520] border border-white/[0.08] rounded-2xl p-4 text-xs text-slate-400">
               <span class="font-bold text-slate-300">Scoring Summary:</span> ${game.state === 'pre' ? 'Play-by-play scoring timeline activates at kickoff/puck drop.' : 'No scoring plays recorded yet.'}
             </div>
           `;
@@ -2504,8 +2492,22 @@
           : '';
 
         container.innerHTML = `
+          <!-- Live Momentum & Win Probability Curve -->
+          <div class="bg-[#121826] border border-white/[0.08] rounded-2xl p-4 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-300">Win Probability & Momentum Curve</h4>
+              <div class="flex items-center gap-3 text-[10px] font-mono">
+                <span class="text-blue-400 font-bold">● ${game.away.abbr} (${a.awayWinProb}%)</span>
+                <span class="text-emerald-400 font-bold">● ${game.home.abbr} (${a.homeWinProb}%)</span>
+              </div>
+            </div>
+            <div class="h-32 w-full">
+              <canvas id="gameMomentumChart"></canvas>
+            </div>
+          </div>
+
           <!-- Line Score Table -->
-          <div class="bg-[#121826] border border-[#1a2234] rounded-2xl p-4 overflow-x-auto">
+          <div class="bg-[#121826] border border-white/[0.08] rounded-2xl p-4 overflow-x-auto">
             <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-400 mb-3">Line Score</h4>
             <table class="w-full text-center font-mono text-xs">
               <thead>
@@ -2533,17 +2535,14 @@
           <!-- Scoring Summary -->
           ${scoringPlaysHtml}
 
-          <!-- Team Telemetry Comparison -->
-          <div class="bg-[#121826] border border-[#1a2234] rounded-2xl p-4 space-y-3">
-            <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-400">Team Telemetry Comparison</h4>
-            <div class="space-y-2.5">
-              ${statsRows.map(s => `
-                <div class="flex items-center justify-between text-xs py-1.5 border-b border-[#1a2234]/60 last:border-0">
-                  <span class="font-mono font-bold text-white w-1/4">${s.away}</span>
-                  <span class="text-slate-400 font-semibold text-center flex-1">${s.label}</span>
-                  <span class="font-mono font-bold text-white w-1/4 text-right">${s.home}</span>
-                </div>
-              `).join('')}
+          <!-- Team Telemetry Comparison with Split Visual Bars -->
+          <div class="bg-[#121826] border border-white/[0.08] rounded-2xl p-4 space-y-2">
+            <div class="flex items-center justify-between mb-1">
+              <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-400">Team Telemetry Comparison</h4>
+              <span class="text-[10px] font-mono text-slate-400">${game.away.abbr} vs ${game.home.abbr}</span>
+            </div>
+            <div>
+              ${statsRows.map(renderSplitStatBar).join('')}
             </div>
           </div>
 
@@ -2551,7 +2550,7 @@
 
           <!-- Game Leaders -->
           ${game.leaders.length > 0 ? `
-            <div class="bg-[#121826] border border-[#1a2234] rounded-2xl p-4 space-y-2.5">
+            <div class="bg-[#121826] border border-white/[0.08] rounded-2xl p-4 space-y-2.5">
               <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-400">Top Performers</h4>
               ${game.leaders.map(l => `
                 <div class="flex items-center justify-between text-xs bg-[#0d121d] p-2.5 rounded-xl border border-[#1a2234]">
@@ -2561,15 +2560,8 @@
               `).join('')}
             </div>
           ` : ''}
-
-          <!-- Handicapping Rationale -->
-          <div class="bg-[#121826] border border-emerald-500/30 rounded-2xl p-4 space-y-2">
-            <h4 class="text-xs font-extrabold uppercase tracking-wider text-emerald-400">Model Edge Breakdown</h4>
-            <ul class="space-y-1.5 text-xs text-slate-300 list-disc list-inside">
-              ${game.model.rationale.length ? game.model.rationale.map(r => `<li>${r}</li>`).join('') : '<li>Baseline efficiency & market consensus aligned</li>'}
-            </ul>
-          </div>
         `;
+        renderGameMomentumChart(game);
       } else if (tab === 'injuries') {
         container.innerHTML = `
           <!-- Broadcast & Radio Coverage Card -->
@@ -2633,102 +2625,78 @@
             }
           </div>
         `;
-      } else if (tab === 'oddsprops') {
-        const b = game.odds.books;
-        const props = game.model.analyzedProps || [];
+      } else if (tab === 'projections') {
+        const players = a.playersToWatch || [];
 
         container.innerHTML = `
-          <!-- Multi-Book Line Shopping Table -->
-          <div class="bg-[#121826] border border-[#1a2234] rounded-2xl p-4 overflow-x-auto">
-            <div class="flex items-center justify-between mb-3">
-              <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-300">Multi-Book Line Shopping</h4>
-              <span class="text-[10px] font-mono text-emerald-400">DK • FD • MGM</span>
+          <!-- Matchup Win Probability & Score Projection -->
+          <div class="bg-[#121826] border border-[#1a2234] rounded-2xl p-4 space-y-4">
+            <div class="flex items-center justify-between">
+              <h4 class="text-xs font-extrabold uppercase tracking-wider text-white">Matchup Projection & Scouting Report</h4>
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300">${a.paceLabel}</span>
             </div>
-            <table class="w-full text-left font-mono text-xs">
-              <thead>
-                <tr class="text-[10px] uppercase text-slate-400 border-b border-[#1a2234]">
-                  <th class="pb-2 font-sans">Market</th>
-                  <th class="pb-2 text-center">DraftKings</th>
-                  <th class="pb-2 text-center">FanDuel</th>
-                  <th class="pb-2 text-center">BetMGM</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-[#1a2234]">
-                <tr>
-                  <td class="py-2.5 font-sans font-bold text-white">${game.away.abbr} Spread</td>
-                  <td class="py-2.5 text-center text-slate-200">${formatSpread(b.DK.spreadAway)} (${formatOdds(b.DK.spreadAwayOdds)})</td>
-                  <td class="py-2.5 text-center text-slate-200">${formatSpread(b.FD.spreadAway)} (${formatOdds(b.FD.spreadAwayOdds)})</td>
-                  <td class="py-2.5 text-center text-slate-200">${formatSpread(b.MGM.spreadAway)} (${formatOdds(b.MGM.spreadAwayOdds)})</td>
-                </tr>
-                <tr>
-                  <td class="py-2.5 font-sans font-bold text-white">${game.home.abbr} Spread</td>
-                  <td class="py-2.5 text-center text-slate-200">${formatSpread(b.DK.spreadHome)} (${formatOdds(b.DK.spreadHomeOdds)})</td>
-                  <td class="py-2.5 text-center text-slate-200">${formatSpread(b.FD.spreadHome)} (${formatOdds(b.FD.spreadHomeOdds)})</td>
-                  <td class="py-2.5 text-center text-slate-200">${formatSpread(b.MGM.spreadHome)} (${formatOdds(b.MGM.spreadHomeOdds)})</td>
-                </tr>
-                <tr>
-                  <td class="py-2.5 font-sans font-bold text-purple-300">Total Over</td>
-                  <td class="py-2.5 text-center text-slate-200">O ${b.DK.total} (${formatOdds(b.DK.overOdds)})</td>
-                  <td class="py-2.5 text-center text-slate-200">O ${b.FD.total} (${formatOdds(b.FD.overOdds)})</td>
-                  <td class="py-2.5 text-center text-slate-200">O ${b.MGM.total} (${formatOdds(b.MGM.overOdds)})</td>
-                </tr>
-                <tr>
-                  <td class="py-2.5 font-sans font-bold text-purple-300">Total Under</td>
-                  <td class="py-2.5 text-center text-slate-200">U ${b.DK.total} (${formatOdds(b.DK.underOdds)})</td>
-                  <td class="py-2.5 text-center text-slate-200">U ${b.FD.total} (${formatOdds(b.FD.underOdds)})</td>
-                  <td class="py-2.5 text-center text-slate-200">U ${b.MGM.total} (${formatOdds(b.MGM.underOdds)})</td>
-                </tr>
-                <tr>
-                  <td class="py-2.5 font-sans font-bold text-slate-300">Moneyline</td>
-                  <td class="py-2.5 text-center text-slate-200">${formatOdds(b.DK.mlAway)} / ${formatOdds(b.DK.mlHome)}</td>
-                  <td class="py-2.5 text-center text-slate-200">${formatOdds(b.FD.mlAway)} / ${formatOdds(b.FD.mlHome)}</td>
-                  <td class="py-2.5 text-center text-slate-200">${formatOdds(b.MGM.mlAway)} / ${formatOdds(b.MGM.mlHome)}</td>
-                </tr>
-              </tbody>
-            </table>
+
+            <div class="grid grid-cols-2 gap-3 text-center">
+              <div class="bg-[#0d121d] p-3 rounded-xl border border-[#1a2234]">
+                <p class="text-[10px] font-bold uppercase text-slate-400">${game.away.shortName} Projected</p>
+                <p class="text-2xl font-black font-mono text-white mt-0.5">${a.projAwayScore}</p>
+                <p class="text-[11px] font-mono text-blue-400 mt-0.5">${a.awayWinProb}% Win Prob</p>
+              </div>
+              <div class="bg-[#0d121d] p-3 rounded-xl border border-[#1a2234]">
+                <p class="text-[10px] font-bold uppercase text-slate-400">${game.home.shortName} Projected</p>
+                <p class="text-2xl font-black font-mono text-white mt-0.5">${a.projHomeScore}</p>
+                <p class="text-[11px] font-mono text-emerald-400 mt-0.5">${a.homeWinProb}% Win Prob</p>
+              </div>
+            </div>
+
+            <div class="space-y-1.5">
+              <p class="text-[11px] font-bold uppercase text-slate-400">Key Matchup Storylines</p>
+              <ul class="space-y-1.5 text-xs text-slate-200 list-disc list-inside">
+                ${a.storylines.length ? a.storylines.map(s => `<li>${s}</li>`).join('') : '<li>Evenly matched rosters entering kickoff</li>'}
+              </ul>
+            </div>
+
+            ${game.state !== 'post' ? `
+              <div class="pt-2 border-t border-[#1a2234] flex items-center gap-2">
+                <button onclick="openLogPlayModal('${game.sport}', '${game.away.abbr} @ ${game.home.abbr}', 'Game Winner', '${game.away.shortName} to Win', 3, 'Road pick')" class="flex-1 py-2 rounded-xl bg-[#1a2234] hover:bg-blue-500 hover:text-white text-xs font-extrabold text-blue-300 transition">
+                  + Pick ${game.away.abbr}
+                </button>
+                <button onclick="openLogPlayModal('${game.sport}', '${game.away.abbr} @ ${game.home.abbr}', 'Game Winner', '${game.home.shortName} to Win', 3, 'Home pick')" class="flex-1 py-2 rounded-xl bg-[#1a2234] hover:bg-emerald-500 hover:text-slate-950 text-xs font-extrabold text-emerald-300 transition">
+                  + Pick ${game.home.abbr}
+                </button>
+              </div>
+            ` : ''}
           </div>
 
-          <!-- Consensus & Game-Script Player Props -->
+          <!-- Key Players to Watch -->
           <div class="space-y-3">
             <div class="flex items-center justify-between">
-              <h4 class="text-xs font-extrabold uppercase tracking-wider text-white">Game-Script Player Prop Analyzer</h4>
-              <span class="text-[10px] text-slate-400">Out/Doubtful auto-filtered</span>
+              <h4 class="text-xs font-extrabold uppercase tracking-wider text-white">Key Players to Watch</h4>
+              <span class="text-[10px] text-slate-400">Active roster impact</span>
             </div>
 
-            ${props.length === 0
-              ? '<div class="bg-[#121826] border border-[#1a2234] rounded-2xl p-4 text-xs text-slate-400">No active player prop markets posted for this matchup yet.</div>'
-              : props.map(p => {
-                  const tierBadge = p.tier === 'longshot'
-                    ? '<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-extrabold">🎰 Longshot</span>'
-                    : p.tier === 'plus'
-                      ? '<span class="px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 text-[10px] font-extrabold">⚡ Plus-Money</span>'
-                      : '<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-extrabold">💎 Edge / Value</span>';
-
-                  const selText = `${p.player} Over ${p.line} ${p.market}`;
-                  return `
-                    <div class="bg-[#121826] border border-[#1a2234] rounded-2xl p-4 space-y-2.5">
-                      <div class="flex items-start justify-between gap-2">
-                        <div>
-                          <div class="flex items-center gap-2">
-                            ${tierBadge}
-                            <span class="text-[11px] font-mono text-emerald-400 font-bold">+${p.edgePct}% Edge • ${p.fitPct}% Fit</span>
-                          </div>
-                          <h5 class="text-sm font-extrabold text-white mt-1">${selText}</h5>
-                          <p class="text-[11px] text-slate-400 mt-0.5">${p.rationale}</p>
-                        </div>
-                        <button onclick="openLogPlayModal('${game.sport}', '${game.away.abbr} @ ${game.home.abbr}', 'Player Prop', '${selText.replace(/'/g, "\\'")}', '${p.bestBook}', ${p.bestOdds}, '${p.rationale.replace(/'/g, "\\'")}')" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold shrink-0 transition">
-                          + Log (${formatOdds(p.bestOdds)})
-                        </button>
-                      </div>
-                      <div class="grid grid-cols-3 gap-2 pt-2 border-t border-[#1a2234] font-mono text-[11px] text-center">
-                        <div class="bg-[#0d121d] py-1.5 rounded-lg">DK: <strong class="text-white">${formatOdds(p.dk)}</strong></div>
-                        <div class="bg-[#0d121d] py-1.5 rounded-lg">FD: <strong class="text-white">${formatOdds(p.fd)}</strong></div>
-                        <div class="bg-[#0d121d] py-1.5 rounded-lg">MGM: <strong class="text-white">${formatOdds(p.mgm)}</strong></div>
-                      </div>
+            ${players.map(p => `
+              <div class="bg-[#121826] border border-[#1a2234] rounded-2xl p-4 flex items-start justify-between gap-3">
+                <div class="space-y-1">
+                  <div class="flex items-center gap-2">
+                    <span class="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-[#1a2234] text-amber-300">${p.team}</span>
+                    <span class="text-[11px] font-mono text-slate-400">${p.role}</span>
+                  </div>
+                  <h5 class="text-sm font-extrabold text-white">${p.player}</h5>
+                  <p class="text-[11px] text-slate-400">${p.note}</p>
+                </div>
+                <div class="text-right shrink-0 space-y-2">
+                  <span class="inline-block px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 font-mono text-xs font-bold">${p.projection}</span>
+                  ${game.state !== 'post' ? `
+                    <div>
+                      <button onclick="openLogPlayModal('${game.sport}', '${game.away.abbr} @ ${game.home.abbr}', 'Player Milestone', '${p.player} (${p.projection})', 3, '${p.note.replace(/'/g, "\\'")}')" class="px-2.5 py-1 rounded-lg bg-[#1a2234] hover:bg-emerald-500 hover:text-slate-950 text-[10px] font-extrabold text-slate-200 transition">
+                        + Track
+                      </button>
                     </div>
-                  `;
-                }).join('')
-            }
+                  ` : ''}
+                </div>
+              </div>
+            `).join('')}
           </div>
         `;
       }
@@ -2741,17 +2709,20 @@
       appState.activeMainView = viewName;
       const views = {
         scoreboard: document.getElementById('scoreboardView'),
+        standings: document.getElementById('standingsView'),
         news: document.getElementById('newsView'),
         record: document.getElementById('recordView'),
       };
       const btns = {
         scoreboard: document.getElementById('navScoreboardBtn'),
+        standings: document.getElementById('navStandingsBtn'),
         news: document.getElementById('navNewsBtn'),
         record: document.getElementById('navRecordBtn'),
       };
       const subNav = document.getElementById('scoreboardSubNav');
 
       Object.keys(views).forEach(k => {
+        if (!views[k] || !btns[k]) return;
         if (k === viewName) {
           views[k].classList.remove('hidden');
           btns[k].classList.add('bg-emerald-500', 'text-slate-950', 'shadow');
@@ -2769,8 +2740,17 @@
         subNav.classList.add('hidden');
       }
 
+      if (viewName === 'standings') renderStandingsView();
       if (viewName === 'news') renderNewsView();
       if (viewName === 'record') renderRecordView();
+
+      document.querySelectorAll('.mob-nav-btn').forEach(btn => {
+        if (btn.id === `mobTab-${viewName}`) {
+          btn.className = 'mob-nav-btn flex flex-col items-center justify-center py-1.5 rounded-lg text-emerald-400 font-extrabold';
+        } else {
+          btn.className = 'mob-nav-btn flex flex-col items-center justify-center py-1.5 rounded-lg text-slate-400 font-semibold';
+        }
+      });
     }
 
     function setNewsSportFilter(sport) {
@@ -2785,6 +2765,17 @@
       });
       renderNewsView();
     }
+    document.addEventListener('keydown', (e) => {
+      if ((e.key === '/' || (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey))) && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
+        e.preventDefault();
+        openSearchModal();
+      } else if (e.key === 'Escape') {
+        closeSearchModal();
+        closeGameCenter();
+        closeSettingsDrawer();
+        closeLogPlayModal();
+      }
+    });
 
     function renderNewsView() {
       const grid = document.getElementById('newsFeedGrid');
@@ -2875,7 +2866,7 @@
               const parsed = parseEspnEvent(ev, item.sport, 'upcoming');
               if (parsed && !existingIds.has(parsed.id)) {
                 parsed.localDate = isoDate;
-                appState.games.push(evaluateHandicappingModel(parsed));
+                appState.games.push(evaluateMatchupAnalytics(parsed));
                 existingIds.add(parsed.id);
                 added++;
               }
@@ -2890,7 +2881,7 @@
 
     function toggleFilterFlag(flagName) {
       appState[flagName] = !appState[flagName];
-      const map = { recOnly: 'toggleRecOnly', top25Only: 'toggleTop25', powerConfOnly: 'togglePowerConf' };
+      const map = { marqueeOnly: 'toggleMarqueeOnly', top25Only: 'toggleTop25', powerConfOnly: 'togglePowerConf' };
       const btn = document.getElementById(map[flagName]);
       if (btn) {
         if (appState[flagName]) {
@@ -2905,11 +2896,11 @@
     function resetFilters() {
       appState.sportFilter = 'ALL';
       appState.dateFilter = 'all';
-      appState.recOnly = false;
+      appState.marqueeOnly = false;
       appState.top25Only = false;
       appState.powerConfOnly = false;
       setSportFilter('ALL');
-      ['toggleRecOnly', 'toggleTop25', 'togglePowerConf'].forEach(id => {
+      ['toggleMarqueeOnly', 'toggleTop25', 'togglePowerConf'].forEach(id => {
         const b = document.getElementById(id);
         if (b) b.className = 'px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-[#121826] text-slate-400 border border-[#1a2234] hover:text-white transition whitespace-nowrap';
       });
@@ -2921,12 +2912,11 @@
       appState.prefs.density = appState.prefs.density === 'compact' ? 'full' : 'compact';
       persistPrefs();
       renderScoreboard();
-      showToast(appState.prefs.density === 'compact' ? 'Compact Scoreboard Mode' : 'Full Handicapping Mode');
+      showToast(appState.prefs.density === 'compact' ? 'Compact Scoreboard Mode' : 'Matchup Breakdown View');
     }
 
     function openSettingsDrawer() {
       document.getElementById('strictLiveOnlyInput').checked = Boolean(appState.prefs.strictLiveOnly);
-      document.getElementById('unitSizeInput').value = appState.prefs.unitSize || 100;
       document.getElementById('defaultDensitySelect').value = appState.prefs.density || 'full';
       renderSettingsFavorites();
       populateTeamDropdown();
@@ -2980,7 +2970,6 @@
 
     function saveSettings() {
       appState.prefs.strictLiveOnly = document.getElementById('strictLiveOnlyInput').checked;
-      appState.prefs.unitSize = Math.max(1, parseFloat(document.getElementById('unitSizeInput').value) || 100);
       appState.prefs.density = document.getElementById('defaultDensitySelect').value;
       persistPrefs();
       closeSettingsDrawer();
@@ -3003,16 +2992,8 @@
     }
 
     /****************************************************************************
-     * 10. BET TRACKER ("MY RECORD") & CHART.JS ANALYTICS
+     * 10. PICK'EM TRACKER ("MY PICKS") & CHART.JS ANALYTICS
      ****************************************************************************/
-    function calculateBetNetUnits(bet) {
-      if (bet.status === 'pending' || bet.status === 'push') return 0;
-      if (bet.status === 'loss') return -bet.units;
-      const odds = Number(bet.odds) || -110;
-      if (odds > 0) return +(bet.units * (odds / 100)).toFixed(2);
-      return +(bet.units * (100 / Math.abs(odds))).toFixed(2);
-    }
-
     function updateHeaderRecordPill() {
       const wins = appState.bets.filter(b => b.status === 'win').length;
       const losses = appState.bets.filter(b => b.status === 'loss').length;
@@ -3020,14 +3001,12 @@
       if (pill) pill.textContent = `${wins}-${losses}`;
     }
 
-    function openLogPlayModal(sport = 'NFL', matchup = '', market = 'Spread', selection = '', book = 'DK', odds = -110, rationale = '') {
+    function openLogPlayModal(sport = 'NFL', matchup = '', market = 'Game Winner', selection = '', stars = 3, rationale = '') {
       document.getElementById('lpSport').value = sport;
       document.getElementById('lpMatchup').value = matchup;
       document.getElementById('lpMarket').value = market;
       document.getElementById('lpSelection').value = selection;
-      document.getElementById('lpBook').value = book;
-      document.getElementById('lpOdds').value = odds;
-      document.getElementById('lpUnits').value = 1.0;
+      document.getElementById('lpUnits').value = String(stars || 3);
       document.getElementById('lpRationale').value = rationale;
       document.getElementById('logPlayModal').classList.remove('hidden');
     }
@@ -3039,15 +3018,13 @@
     function submitLoggedPlay(e) {
       e.preventDefault();
       const bet = {
-        id: 'bet-' + Date.now(),
+        id: 'pick-' + Date.now(),
         date: formatLocalIsoOffset(0),
         sport: document.getElementById('lpSport').value,
         matchup: document.getElementById('lpMatchup').value.trim(),
         market: document.getElementById('lpMarket').value,
         selection: document.getElementById('lpSelection').value.trim(),
-        book: document.getElementById('lpBook').value,
-        odds: parseInt(document.getElementById('lpOdds').value, 10) || -110,
-        units: parseFloat(document.getElementById('lpUnits').value) || 1.0,
+        units: parseInt(document.getElementById('lpUnits').value, 10) || 3,
         status: 'pending',
         rationale: document.getElementById('lpRationale').value.trim(),
       };
@@ -3055,7 +3032,7 @@
       persistBets();
       closeLogPlayModal();
       if (appState.activeMainView === 'record') renderRecordView();
-      showToast(`Logged: ${bet.selection}`);
+      showToast(`Saved Pick: ${bet.selection}`);
     }
 
     function updateBetStatus(betId, newStatus) {
@@ -3086,66 +3063,63 @@
     }
 
     function renderRecordView() {
-      const unitSize = appState.prefs.unitSize || 100;
-      document.getElementById('unitSizeDisplay').textContent = `$${unitSize}`;
-
-      let netUnits = 0;
-      let pendingUnits = 0;
-      let stakedSettled = 0;
+      let confPts = 0;
+      let activeCount = 0;
       let wins = 0;
       let losses = 0;
-      let pushes = 0;
+      let ties = 0;
 
-      const sportUnits = { NFL: 0, NHL: 0, NCAAF: 0, MLB: 0 };
+      const sportWins = { NFL: 0, NHL: 0, NCAAF: 0, MLB: 0 };
       const marketStats = {};
 
       for (const b of appState.bets) {
-        const net = calculateBetNetUnits(b);
-        netUnits += net;
-        if (b.status === 'pending') pendingUnits += b.units;
-        if (b.status === 'win') { wins++; stakedSettled += b.units; }
-        if (b.status === 'loss') { losses++; stakedSettled += b.units; }
-        if (b.status === 'push') pushes++;
-        if (sportUnits.hasOwnProperty(b.sport)) sportUnits[b.sport] += net;
+        if (b.status === 'pending') activeCount++;
+        if (b.status === 'win') {
+          wins++;
+          confPts += (b.units || 3);
+          if (sportWins.hasOwnProperty(b.sport)) sportWins[b.sport]++;
+        }
+        if (b.status === 'loss') {
+          losses++;
+          confPts -= (b.units || 3);
+        }
+        if (b.status === 'push') ties++;
 
-        if (!marketStats[b.market]) marketStats[b.market] = { w: 0, l: 0, units: 0 };
+        if (!marketStats[b.market]) marketStats[b.market] = { w: 0, l: 0 };
         if (b.status === 'win') marketStats[b.market].w++;
         if (b.status === 'loss') marketStats[b.market].l++;
-        marketStats[b.market].units += net;
       }
 
-      const netProfit = Math.round(netUnits * unitSize);
       const decisions = wins + losses;
       const winRate = decisions > 0 ? ((wins / decisions) * 100).toFixed(1) : '0.0';
-      const roi = stakedSettled > 0 ? ((netUnits / stakedSettled) * 100).toFixed(1) : '0.0';
+      const topSportEntry = Object.entries(sportWins).sort((a, b) => b[1] - a[1])[0];
+
+      document.getElementById('kpiWinRate').textContent = `${winRate}%`;
+      document.getElementById('kpiRecordWLP').textContent = `${wins}-${losses}-${ties}`;
+      document.getElementById('kpiTotalBets').textContent = `${appState.bets.length} saved picks`;
 
       const nuEl = document.getElementById('kpiNetUnits');
-      nuEl.textContent = `${netUnits >= 0 ? '+' : ''}${netUnits.toFixed(2)}u`;
-      nuEl.className = `text-2xl sm:text-3xl font-black font-mono mt-1 ${netUnits >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
-
-      const npEl = document.getElementById('kpiNetProfit');
-      npEl.textContent = `${netProfit >= 0 ? '+$' : '-$'}${Math.abs(netProfit).toLocaleString()}`;
-      npEl.className = `text-2xl sm:text-3xl font-black font-mono mt-1 ${netProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
-
-      document.getElementById('kpiPendingUnits').textContent = `${pendingUnits.toFixed(2)}u pending`;
-      document.getElementById('kpiRoi').textContent = `ROI: ${roi}%`;
-      document.getElementById('kpiWinRate').textContent = `${winRate}%`;
-      document.getElementById('kpiRecordWLP').textContent = `${wins}-${losses}-${pushes}`;
-      document.getElementById('kpiTotalBets').textContent = `${appState.bets.length} logged plays`;
+      nuEl.textContent = `${confPts >= 0 ? '+' : ''}${confPts} pts`;
+      nuEl.className = `text-2xl sm:text-3xl font-black font-mono mt-1 ${confPts >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+      document.getElementById('kpiPendingUnits').textContent = `${activeCount} active games`;
+      document.getElementById('kpiBestSport').textContent = topSportEntry && topSportEntry[1] > 0 ? `${topSportEntry[0]} (${topSportEntry[1]}W)` : 'NFL';
 
       const mSplitEl = document.getElementById('marketSplitBreakdown');
       const mEntries = Object.entries(marketStats);
       mSplitEl.innerHTML = mEntries.length === 0
-        ? '<p class="text-slate-400">No plays logged yet.</p>'
-        : mEntries.map(([mkt, st]) => `
-            <div class="flex items-center justify-between bg-[#0d121d] p-2.5 rounded-xl border border-[#1a2234]">
-              <div>
-                <p class="font-bold text-white">${mkt}</p>
-                <p class="text-[10px] font-mono text-slate-400">${st.w}-${st.l}</p>
+        ? '<p class="text-slate-400">No picks saved yet.</p>'
+        : mEntries.map(([mkt, st]) => {
+            const pct = (st.w + st.l) > 0 ? Math.round((st.w / (st.w + st.l)) * 100) : 0;
+            return `
+              <div class="flex items-center justify-between bg-[#0d121d] p-2.5 rounded-xl border border-[#1a2234]">
+                <div>
+                  <p class="font-bold text-white">${mkt}</p>
+                  <p class="text-[10px] font-mono text-slate-400">${st.w}-${st.l} record</p>
+                </div>
+                <span class="font-mono font-extrabold text-emerald-400">${pct}%</span>
               </div>
-              <span class="font-mono font-extrabold ${st.units >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${st.units >= 0 ? '+' : ''}${st.units.toFixed(2)}u</span>
-            </div>
-          `).join('');
+            `;
+          }).join('');
 
       const tbody = document.getElementById('betHistoryTableBody');
       const visibleBets = appState.betFilter === 'ALL'
@@ -3153,16 +3127,16 @@
         : appState.bets.filter(b => b.status === appState.betFilter);
 
       tbody.innerHTML = visibleBets.length === 0
-        ? `<tr><td colspan="7" class="py-8 text-center text-slate-400">No plays in this filter.</td></tr>`
+        ? `<tr><td colspan="6" class="py-8 text-center text-slate-400">No picks in this filter.</td></tr>`
         : visibleBets.map(b => {
-            const net = calculateBetNetUnits(b);
+            const stars = '★'.repeat(Math.min(5, Math.max(1, b.units || 3)));
             const statusBadge = b.status === 'win'
-              ? '<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold uppercase text-[10px]">Win</span>'
+              ? '<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold uppercase text-[10px]">Correct</span>'
               : b.status === 'loss'
-                ? '<span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-400 font-bold uppercase text-[10px]">Loss</span>'
+                ? '<span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-400 font-bold uppercase text-[10px]">Missed</span>'
                 : b.status === 'push'
-                  ? '<span class="px-2 py-0.5 rounded bg-slate-700 text-slate-300 font-bold uppercase text-[10px]">Push</span>'
-                  : '<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold uppercase text-[10px]">Pending</span>';
+                  ? '<span class="px-2 py-0.5 rounded bg-slate-700 text-slate-300 font-bold uppercase text-[10px]">Tie</span>'
+                  : '<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold uppercase text-[10px]">Active</span>';
 
             return `
               <tr class="hover:bg-[#161e2f]">
@@ -3175,45 +3149,38 @@
                   <p class="font-extrabold text-white">${b.selection}</p>
                   ${b.rationale ? `<p class="text-[11px] text-slate-400 mt-0.5 max-w-xs truncate">${b.rationale}</p>` : ''}
                 </td>
-                <td class="py-3 px-4 font-mono">
-                  <span class="text-slate-300 font-bold">${b.book}</span>
-                  <span class="text-slate-400 ml-1">${formatOdds(b.odds)}</span>
-                </td>
-                <td class="py-3 px-4 font-mono font-bold text-white">${b.units.toFixed(2)}u</td>
+                <td class="py-3 px-4 text-slate-300 font-semibold">${b.market}</td>
+                <td class="py-3 px-4 font-mono text-amber-300">${stars}</td>
                 <td class="py-3 px-4">${statusBadge}</td>
-                <td class="py-3 px-4 text-right font-mono font-extrabold ${net > 0 ? 'text-emerald-400' : net < 0 ? 'text-rose-400' : 'text-slate-400'}">
-                  ${b.status === 'pending' ? '—' : `${net >= 0 ? '+' : ''}${net.toFixed(2)}u`}
-                </td>
                 <td class="py-3 px-4 text-right whitespace-nowrap">
-                  <button onclick="updateBetStatus('${b.id}', 'win')" class="px-1.5 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500 hover:text-slate-950 text-emerald-400 font-bold text-[10px]" title="Grade Win">W</button>
-                  <button onclick="updateBetStatus('${b.id}', 'loss')" class="px-1.5 py-1 rounded bg-rose-500/15 hover:bg-rose-500 hover:text-white text-rose-400 font-bold text-[10px]" title="Grade Loss">L</button>
-                  <button onclick="updateBetStatus('${b.id}', 'push')" class="px-1.5 py-1 rounded bg-slate-700/50 hover:bg-slate-600 text-slate-300 font-bold text-[10px]" title="Grade Push">P</button>
-                  <button onclick="deleteBet('${b.id}')" class="ml-1 px-1.5 py-1 rounded text-slate-500 hover:text-rose-400 text-[10px]" title="Delete">✕</button>
+                  <button onclick="updateBetStatus('${b.id}', 'win')" class="px-1.5 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500 hover:text-slate-950 text-emerald-400 font-bold text-[10px]" title="Mark Correct">✓</button>
+                  <button onclick="updateBetStatus('${b.id}', 'loss')" class="px-1.5 py-1 rounded bg-rose-500/15 hover:bg-rose-500 hover:text-white text-rose-400 font-bold text-[10px]" title="Mark Missed">✕</button>
+                  <button onclick="deleteBet('${b.id}')" class="ml-1 px-1.5 py-1 rounded text-slate-500 hover:text-rose-400 text-[10px]" title="Remove">🗑</button>
                 </td>
               </tr>
             `;
           }).join('');
 
-      renderSportPerformanceChart(sportUnits);
+      renderSportPerformanceChart(sportWins);
     }
 
-    function renderSportPerformanceChart(sportUnits) {
+    function renderSportPerformanceChart(sportWins) {
       const ctx = document.getElementById('sportPerformanceChart');
       if (!ctx || typeof Chart === 'undefined') return;
       if (appState.sportChartInstance) {
         appState.sportChartInstance.destroy();
       }
       const labels = ['NFL', 'NHL', 'NCAAF', 'MLB'];
-      const values = labels.map(l => +(sportUnits[l] || 0).toFixed(2));
+      const values = labels.map(l => sportWins[l] || 0);
       appState.sportChartInstance = new Chart(ctx, {
         type: 'bar',
         data: {
           labels,
           datasets: [{
-            label: 'Net Units',
+            label: 'Correct Picks',
             data: values,
-            backgroundColor: values.map(v => v >= 0 ? 'rgba(16, 185, 129, 0.75)' : 'rgba(244, 63, 94, 0.75)'),
-            borderColor: values.map(v => v >= 0 ? '#10b981' : '#f43f5e'),
+            backgroundColor: 'rgba(16, 185, 129, 0.75)',
+            borderColor: '#10b981',
             borderWidth: 1.5,
             borderRadius: 8,
           }]
@@ -3224,7 +3191,7 @@
           plugins: { legend: { display: false } },
           scales: {
             x: { grid: { display: false }, ticks: { color: '#94a3b8', font: { weight: 'bold' } } },
-            y: { grid: { color: '#1a2234' }, ticks: { color: '#94a3b8' } }
+            y: { beginAtZero: true, ticks: { stepSize: 1, color: '#94a3b8' }, grid: { color: '#1a2234' } }
           }
         }
       });
