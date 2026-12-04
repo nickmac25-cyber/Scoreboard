@@ -298,6 +298,7 @@ let appState = {
   users: [],
   activeUserId: null,
   editingUserId: null,
+  pendingImportedProfiles: null,
   draggedSportIdx: null,
   prefs: {
     sportOrder: [...LEAGUES],
@@ -3783,11 +3784,201 @@ function resetSportOrder() {
   showToast('Sports order reset to default');
 }
 
+function exportProfilesBackup() {
+  persistActiveUserProfile();
+  const payload = {
+    format: 'gameplan-profiles-v1',
+    exportedAt: new Date().toISOString(),
+    activeUserId: appState.activeUserId,
+    users: appState.users,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `gameplan-profiles-${formatLocalIsoOffset(0)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast(`Exported ${appState.users.length} user ${appState.users.length === 1 ? 'profile' : 'profiles'}`);
+}
+
+function triggerProfilesImport() {
+  const input = document.getElementById('importProfilesFileInput');
+  if (!input) return;
+  input.value = '';
+  input.click();
+}
+
+function normalizeImportedBet(rawBet, idx) {
+  if (!rawBet || typeof rawBet !== 'object') return null;
+  const sport = LEAGUES.includes(String(rawBet.sport || '').toUpperCase())
+    ? String(rawBet.sport).toUpperCase()
+    : 'NFL';
+  const status = ['win', 'loss', 'push', 'pending'].includes(rawBet.status) ? rawBet.status : 'pending';
+  return {
+    id: String(rawBet.id || `bet-imp-${Date.now()}-${idx}`),
+    date: String(rawBet.date || formatLocalIsoOffset(0)),
+    sport,
+    matchup: String(rawBet.matchup || '').trim() || 'Matchup',
+    market: String(rawBet.market || 'Spread'),
+    selection: String(rawBet.selection || '').trim() || 'Selection',
+    book: String(rawBet.book || 'ESPN BET'),
+    odds: Number.isFinite(Number(rawBet.odds)) ? parseInt(rawBet.odds, 10) : -110,
+    units: Math.max(0.01, parseFloat(rawBet.units) || 1.0),
+    status,
+    rationale: String(rawBet.rationale || ''),
+  };
+}
+
+function handleProfilesFileSelected(event) {
+  const file = event?.target?.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(String(reader.result || ''));
+      let rawList = [];
+      let importedActiveId = null;
+      if (Array.isArray(parsed?.users)) {
+        rawList = parsed.users;
+        importedActiveId = parsed.activeUserId || null;
+      } else if (Array.isArray(parsed)) {
+        rawList = parsed;
+      } else if (parsed && typeof parsed === 'object' && (parsed.prefs || parsed.bets || parsed.name)) {
+        rawList = [parsed];
+        importedActiveId = parsed.id || null;
+      }
+
+      const normalized = rawList
+        .filter(u => u && typeof u === 'object')
+        .map((u, idx) => {
+          const norm = normalizeUserProfile(u, idx);
+          norm.bets = (Array.isArray(u.bets) ? u.bets : [])
+            .map((b, bIdx) => normalizeImportedBet(b, bIdx))
+            .filter(Boolean);
+          return norm;
+        });
+
+      if (normalized.length === 0) {
+        showToast('No valid user profiles found in JSON file');
+        return;
+      }
+
+      appState.pendingImportedProfiles = {
+        users: normalized,
+        activeUserId: importedActiveId || normalized[0].id,
+      };
+      renderImportConfirmBar();
+    } catch (_e) {
+      showToast('Invalid JSON backup file');
+    }
+  };
+  reader.onerror = () => showToast('Failed to read backup file');
+  reader.readAsText(file);
+}
+
+function renderImportConfirmBar() {
+  const bar = document.getElementById('importProfilesConfirmBar');
+  if (!bar) return;
+  const pending = appState.pendingImportedProfiles;
+  if (!pending || !pending.users?.length) {
+    bar.classList.add('hidden');
+    bar.innerHTML = '';
+    return;
+  }
+  const count = pending.users.length;
+  const totalPicks = pending.users.reduce((sum, u) => sum + (u.bets?.length || 0), 0);
+  bar.classList.remove('hidden');
+  bar.innerHTML = `
+    <div class="text-xs text-slate-200">
+      Ready to import <strong class="text-white">${count} ${count === 1 ? 'profile' : 'profiles'}</strong>
+      <span class="text-slate-400 font-mono">(${totalPicks} logged ${totalPicks === 1 ? 'play' : 'plays'})</span>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <button type="button" onclick="applyImportedProfiles('merge')" class="px-3 py-1.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold whitespace-nowrap shrink-0">
+        Merge Users
+      </button>
+      <button type="button" onclick="applyImportedProfiles('replace')" class="px-3 py-1.5 rounded-md bg-white hover:bg-slate-200 text-slate-950 text-xs font-bold whitespace-nowrap shrink-0">
+        Replace All
+      </button>
+      <button type="button" onclick="cancelImportedProfiles()" class="px-3 py-1.5 rounded-md bg-[#171f30] hover:bg-[#222d44] text-slate-300 text-xs font-semibold whitespace-nowrap shrink-0">
+        Cancel
+      </button>
+    </div>
+  `;
+}
+
+function cancelImportedProfiles() {
+  appState.pendingImportedProfiles = null;
+  renderImportConfirmBar();
+}
+
+function applyImportedProfiles(mode) {
+  const pending = appState.pendingImportedProfiles;
+  if (!pending || !pending.users?.length) return;
+
+  let nextActiveId = appState.activeUserId;
+  if (mode === 'replace') {
+    const usedIds = new Set();
+    const cleanUsers = pending.users.map((u, idx) => {
+      let id = u.id;
+      while (usedIds.has(id)) id = `user-${Date.now()}-${idx}`;
+      usedIds.add(id);
+      return { ...u, id };
+    });
+    appState.users = cleanUsers;
+    const matchedActive = cleanUsers.find(u => u.id === pending.activeUserId) || cleanUsers[0];
+    nextActiveId = matchedActive.id;
+  } else {
+    const existingIds = new Set(appState.users.map(u => u.id));
+    let firstAddedId = null;
+    for (let idx = 0; idx < pending.users.length; idx++) {
+      const u = pending.users[idx];
+      let nextId = u.id;
+      if (existingIds.has(nextId)) {
+        nextId = `user-${Date.now()}-${idx}`;
+      }
+      existingIds.add(nextId);
+      const cloned = { ...u, id: nextId };
+      appState.users.push(cloned);
+      if (!firstAddedId) firstAddedId = nextId;
+    }
+    if (firstAddedId) nextActiveId = firstAddedId;
+  }
+
+  appState.activeUserId = nextActiveId;
+  appState.editingUserId = null;
+  appState.pendingImportedProfiles = null;
+  syncActiveUserToAppState();
+  appState.standingsSport = getOrderedSports()[0] || 'NFL';
+  saveProfilesToStorage();
+
+  renderImportConfirmBar();
+  renderHeaderUserSelect();
+  updateHeaderRecordText();
+  renderSportTabsAllViews();
+  populateSportSelects();
+  populateTeamDropdown();
+  rebuildGamesForActiveUser();
+  renderAll();
+  renderSettingsUsers();
+  renderSettingsSportOrder();
+  renderSettingsFavorites();
+  document.getElementById('strictLiveOnlyInput').checked = Boolean(appState.prefs.strictLiveOnly);
+  document.getElementById('unitSizeInput').value = appState.prefs.unitSize || 100;
+  document.getElementById('defaultDensitySelect').value = appState.prefs.density || 'full';
+  showToast(`Imported ${pending.users.length} user ${pending.users.length === 1 ? 'profile' : 'profiles'}`);
+}
+
 function openSettingsDrawer(focusSection = null) {
   document.getElementById('strictLiveOnlyInput').checked = Boolean(appState.prefs.strictLiveOnly);
   document.getElementById('unitSizeInput').value = appState.prefs.unitSize || 100;
   document.getElementById('defaultDensitySelect').value = appState.prefs.density || 'full';
   appState.editingUserId = null;
+  appState.pendingImportedProfiles = null;
+  renderImportConfirmBar();
   renderSettingsUsers();
   renderSettingsSportOrder();
   populateSportSelects();
@@ -3806,6 +3997,8 @@ function openSettingsDrawer(focusSection = null) {
 
 function closeSettingsDrawer() {
   appState.editingUserId = null;
+  appState.pendingImportedProfiles = null;
+  renderImportConfirmBar();
   document.getElementById('settingsModal').classList.add('hidden');
 }
 
