@@ -335,6 +335,7 @@ let appState = {
     strictLiveOnly: false,
     unitSize: 100,
     density: 'full',
+    mobileCardMode: 'compressed',
     streamingPrefs: {
       primaryCableProvider: DEFAULT_STREAMING_PREFS.primaryCableProvider,
       enabledProviders: [...DEFAULT_STREAMING_PREFS.enabledProviders],
@@ -596,6 +597,7 @@ function normalizeUserProfile(rawUser, idx = 0) {
       strictLiveOnly: Boolean(prefs.strictLiveOnly),
       unitSize: Math.max(1, parseFloat(prefs.unitSize) || 100),
       density: prefs.density === 'compact' ? 'compact' : 'full',
+      mobileCardMode: prefs.mobileCardMode === 'full' ? 'full' : 'compressed',
       streamingPrefs: sanitizeStreamingPrefs(prefs.streamingPrefs),
     },
     bets: Array.isArray(rawUser?.bets) ? rawUser.bets.map(b => ({ ...b })) : [],
@@ -613,6 +615,7 @@ function syncActiveUserToAppState() {
     strictLiveOnly: Boolean(user.prefs.strictLiveOnly),
     unitSize: Math.max(1, parseFloat(user.prefs.unitSize) || 100),
     density: user.prefs.density === 'compact' ? 'compact' : 'full',
+    mobileCardMode: user.prefs.mobileCardMode === 'full' ? 'full' : 'compressed',
     streamingPrefs: sanitizeStreamingPrefs(user.prefs.streamingPrefs),
   };
   appState.bets = Array.isArray(user.bets) ? user.bets.map(b => ({ ...b })) : [];
@@ -637,6 +640,7 @@ function persistActiveUserProfile() {
       strictLiveOnly: Boolean(appState.prefs.strictLiveOnly),
       unitSize: Math.max(1, parseFloat(appState.prefs.unitSize) || 100),
       density: appState.prefs.density === 'compact' ? 'compact' : 'full',
+      mobileCardMode: appState.prefs.mobileCardMode === 'full' ? 'full' : 'compressed',
       streamingPrefs: sanitizeStreamingPrefs(appState.prefs.streamingPrefs),
     };
     user.bets = Array.isArray(appState.bets) ? appState.bets.map(b => ({ ...b })) : [];
@@ -704,6 +708,7 @@ function loadProfiles() {
           strictLiveOnly: Boolean(legacyPrefs.strictLiveOnly),
           unitSize: legacyPrefs.unitSize || 100,
           density: legacyPrefs.density || 'full',
+          mobileCardMode: legacyPrefs.mobileCardMode === 'full' ? 'full' : 'compressed',
           streamingPrefs: sanitizeStreamingPrefs(legacyPrefs.streamingPrefs),
         },
         bets: initialBets,
@@ -2671,8 +2676,12 @@ function renderScoreboard() {
   const favMeta = document.getElementById('myTeamsCountMeta');
   if (favMeta) favMeta.textContent = `${favGames.length} ${favGames.length === 1 ? 'game' : 'games'}`;
 
+  const useMobileScorebug = appState.prefs.mobileCardMode !== 'full';
+  const gridGapClass = useMobileScorebug ? 'gap-2 md:gap-4' : 'gap-4';
+
   if (favGames.length > 0 && appState.sportFilter !== 'LIVE') {
     favSpotlightSection.classList.remove('hidden');
+    favGrid.className = `grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 ${gridGapClass}`;
     favGrid.innerHTML = favGames.map(g => renderGameCard(g, true)).join('');
   } else {
     favSpotlightSection.classList.add('hidden');
@@ -2681,6 +2690,9 @@ function renderScoreboard() {
   const visibleSports = getVisibleSports();
   const container = document.getElementById('leagueSectionsContainer');
   const emptyEl = document.getElementById('emptySlateState');
+  if (container) {
+    container.className = useMobileScorebug ? 'space-y-4 md:space-y-7' : 'space-y-7';
+  }
 
   if (visibleSports.length === 0) {
     container.innerHTML = `
@@ -2709,16 +2721,16 @@ function renderScoreboard() {
     const meta = LEAGUE_META[sport];
     const liveInLeague = leagueGames.filter(g => g.state === 'in').length;
     return `
-      <div data-league-section="${sport}" class="space-y-3">
-        <div class="flex items-baseline justify-between border-b border-[#1b2232] pb-2">
+      <div data-league-section="${sport}" class="${useMobileScorebug ? 'space-y-2 md:space-y-3' : 'space-y-3'}">
+        <div class="flex items-baseline justify-between border-b border-[#1b2232] ${useMobileScorebug ? 'pb-1.5 md:pb-2' : 'pb-2'}">
           <div class="flex items-baseline gap-2.5 text-sm">
-            <h2 class="font-display text-xl font-bold tracking-wide text-white uppercase">${meta.title}</h2>
+            <h2 class="font-display text-lg md:text-xl font-bold tracking-wide text-white uppercase">${meta.title}</h2>
             <span class="text-xs text-slate-500 hidden sm:inline">${meta.subtitle}</span>
             <span class="text-xs font-mono text-slate-400 tabular-nums">${leagueGames.length}</span>
           </div>
           <span data-league-live-badge="${sport}" class="text-xs font-mono font-bold text-rose-400 tabular-nums">${liveInLeague > 0 ? `${liveInLeague} LIVE` : ''}</span>
         </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 ${gridGapClass}">
           ${leagueGames.map(g => renderGameCard(g, false)).join('')}
         </div>
       </div>
@@ -2730,6 +2742,7 @@ function renderScoreboard() {
 
 function renderGameCard(game, isSpotlight = false) {
   const isCompact = appState.prefs.density === 'compact';
+  const useMobileScorebug = appState.prefs.mobileCardMode !== 'full';
   const isFav = isFavoriteGame(game);
   const isLive = game.state === 'in';
   const isPost = game.state === 'post';
@@ -2747,6 +2760,12 @@ function renderGameCard(game, isSpotlight = false) {
       ? `<span class="text-xs font-bold text-slate-300 uppercase">${escapeHtml(game.statusText)}</span>`
       : `<span class="text-xs font-mono font-semibold text-slate-200 tabular-nums">${escapeHtml(game.statusText)}</span>`;
 
+  const mobileStatusHtml = isLive
+    ? `<span class="inline-flex items-center gap-1 text-[11px] font-bold text-rose-400 uppercase truncate"><span class="w-1.5 h-1.5 rounded-full bg-rose-500 live-dot shrink-0"></span><span class="truncate">${escapeHtml(game.statusText)}</span></span>`
+    : isPost
+      ? `<span class="text-[11px] font-bold text-slate-300 uppercase truncate">${escapeHtml(game.statusText)}</span>`
+      : `<span class="text-[11px] font-mono font-semibold text-slate-200 tabular-nums truncate">${escapeHtml(game.statusText)}</span>`;
+
   const awayWon = isPost && game.away.score > game.home.score;
   const homeWon = isPost && game.home.score > game.away.score;
   const awayPoss = isLive && game.possessionTeamAbbr && teamAbbrMatches(game.possessionTeamAbbr, game.away.abbr);
@@ -2761,6 +2780,14 @@ function renderGameCard(game, isSpotlight = false) {
     : game.leaders.length > 0
       ? `<span class="truncate text-slate-400">${escapeHtml(game.leaders[0].cat)}: <strong class="text-slate-200">${escapeHtml(game.leaders[0].player)}</strong> (${escapeHtml(game.leaders[0].stat)})</span>`
       : `<span class="truncate text-slate-500">${escapeHtml(game.venue.split('·')[0].trim())}</span>`;
+
+  const mobileBugNote = game.situation
+    ? `<span class="truncate text-slate-300">${escapeHtml(game.situation)}</span>`
+    : !isCompact
+      ? `<span class="truncate text-slate-400"><strong class="${m.bestStrength === 'Strong Edge' ? 'text-emerald-400' : m.bestStrength === 'Solid Lean' ? 'text-amber-300' : 'text-slate-200'}">${escapeHtml(m.bestPick)}</strong> · ${escapeHtml(m.bestStrength)}</span>`
+      : game.leaders.length > 0
+        ? `<span class="truncate text-slate-400"><strong class="text-slate-200">${escapeHtml(game.leaders[0].player)}</strong> (${escapeHtml(game.leaders[0].stat)})</span>`
+        : `<span class="truncate text-slate-500">${escapeHtml(game.venue.split('·')[0].trim())}</span>`;
 
   const expertEdgeFooter = !isCompact ? `
     <div class="px-4 py-2.5 bg-[#0c1018] border-t border-[#182030] flex items-center justify-between gap-3 text-xs">
@@ -2784,10 +2811,14 @@ function renderGameCard(game, isSpotlight = false) {
     game.broadcast.split('·')[0].trim(),
   ].filter(Boolean);
 
+  const mobileMetaParts = [
+    isSpotlight ? game.sport : null,
+    game.broadcast.split('·')[0].trim(),
+  ].filter(Boolean);
+
   const watchResolved = resolveWatchStreams(game);
 
-  return `
-    <div data-game-card="${escapeAttr(game.id)}" data-spotlight="${isSpotlight ? '1' : '0'}" onclick="openGameCenter('${game.id}')" class="cursor-pointer score-card border ${borderClass} rounded-xl overflow-hidden flex flex-col justify-between">
+  const fullCardInnerHtml = `
       <!-- Top Status & Metadata Line (Zero-Pill) -->
       <div class="px-4 py-2 border-b border-[#182030] flex items-center justify-between gap-2 bg-[#0d121c]">
         <div class="flex items-center gap-2 min-w-0">${statusHtml}</div>
@@ -2846,6 +2877,73 @@ function renderGameCard(game, isSpotlight = false) {
       </div>
 
       ${expertEdgeFooter}
+  `;
+
+  if (!useMobileScorebug) {
+    return `
+      <div data-game-card="${escapeAttr(game.id)}" data-spotlight="${isSpotlight ? '1' : '0'}" onclick="openGameCenter('${game.id}')" class="cursor-pointer score-card border ${borderClass} rounded-xl overflow-hidden flex flex-col justify-between">
+        ${fullCardInnerHtml}
+      </div>
+    `;
+  }
+
+  return `
+    <div data-game-card="${escapeAttr(game.id)}" data-spotlight="${isSpotlight ? '1' : '0'}" onclick="openGameCenter('${game.id}')" class="cursor-pointer score-card border ${borderClass} rounded-lg md:rounded-xl overflow-hidden flex flex-col justify-between">
+      <!-- Mobile Compressed Scorebug (Default <768px, fits ~4 games per screen) -->
+      <div class="flex flex-col md:hidden">
+        <div class="px-3 py-1 border-b border-[#182030] flex items-center justify-between gap-2 bg-[#0d121c]">
+          <div class="flex items-center gap-1.5 min-w-0">${mobileStatusHtml}</div>
+          <div class="text-[10px] font-mono text-slate-400 truncate">${escapeHtml(mobileMetaParts.join(' · '))}</div>
+        </div>
+
+        <div class="px-3 py-1.5 space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              ${renderTeamLogo(game.sport, game.away, 'w-5 h-5')}
+              <div class="flex items-baseline gap-1.5 min-w-0">
+                ${game.away.rank ? `<span class="text-[10px] font-mono font-bold text-slate-400 tabular-nums shrink-0">${game.away.rank}</span>` : ''}
+                <span class="text-[13px] font-bold truncate ${awayWon ? 'text-white' : isPost ? 'text-slate-400' : 'text-white'}">${escapeHtml(game.away.shortName || game.away.name)}</span>
+                <span class="text-[10px] font-mono text-slate-500 tabular-nums shrink-0">${escapeHtml(game.away.record)}</span>
+                ${awayPoss ? `<span class="text-[9px] font-mono font-bold text-amber-400 shrink-0" title="Possession">●</span>` : ''}
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="text-[11px] font-mono text-slate-400 tabular-nums text-right">${game.state === 'pre' ? awaySpreadStr : (game.odds.spread < 0 ? '' : awaySpreadStr)}</span>
+              <span class="font-display font-extrabold text-xl tabular-nums w-7 text-right leading-none ${awayWon || isLive ? 'text-white' : 'text-slate-400'}">${game.state === 'pre' ? '—' : game.away.score}</span>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              ${renderTeamLogo(game.sport, game.home, 'w-5 h-5')}
+              <div class="flex items-baseline gap-1.5 min-w-0">
+                ${game.home.rank ? `<span class="text-[10px] font-mono font-bold text-slate-400 tabular-nums shrink-0">${game.home.rank}</span>` : ''}
+                <span class="text-[13px] font-bold truncate ${homeWon ? 'text-white' : isPost ? 'text-slate-400' : 'text-white'}">${escapeHtml(game.home.shortName || game.home.name)}</span>
+                <span class="text-[10px] font-mono text-slate-500 tabular-nums shrink-0">${escapeHtml(game.home.record)}</span>
+                ${homePoss ? `<span class="text-[9px] font-mono font-bold text-amber-400 shrink-0" title="Possession">●</span>` : ''}
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="text-[11px] font-mono text-slate-400 tabular-nums text-right">${game.state === 'pre' ? ouStr : (game.odds.spread <= 0 ? homeSpreadStr : ouStr)}</span>
+              <span class="font-display font-extrabold text-xl tabular-nums w-7 text-right leading-none ${homeWon || isLive ? 'text-white' : 'text-slate-400'}">${game.state === 'pre' ? '—' : game.home.score}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="px-3 py-1 bg-[#0c1018] border-t border-[#182030] flex items-center justify-between gap-2 text-[11px]">
+          ${mobileBugNote}
+          <div class="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+            <button type="button" onclick="event.stopPropagation(); openWatchModal('${game.id}')" class="font-bold text-emerald-400 hover:text-emerald-300 transition whitespace-nowrap shrink-0">Watch · ${escapeHtml(watchResolved.primary.shortName)}</button>
+            <span class="text-slate-600">·</span>
+            <span class="text-slate-400 font-semibold shrink-0">›</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Desktop Full Scorecard (>=768px) -->
+      <div class="hidden md:flex md:flex-col md:justify-between md:flex-1">
+        ${fullCardInnerHtml}
+      </div>
     </div>
   `;
 }
@@ -4487,6 +4585,7 @@ function createNewUserProfile() {
       strictLiveOnly: false,
       unitSize: 100,
       density: 'full',
+      mobileCardMode: 'compressed',
       streamingPrefs: sanitizeStreamingPrefs(DEFAULT_STREAMING_PREFS),
     },
     bets: [],
@@ -5125,9 +5224,11 @@ function renderSettingsView() {
   const strictEl = document.getElementById('strictLiveOnlyInput');
   const unitEl = document.getElementById('unitSizeInput');
   const densityEl = document.getElementById('defaultDensitySelect');
+  const mobileModeEl = document.getElementById('mobileCardModeSelect');
   if (strictEl) strictEl.checked = Boolean(appState.prefs.strictLiveOnly);
   if (unitEl) unitEl.value = appState.prefs.unitSize || 100;
   if (densityEl) densityEl.value = appState.prefs.density || 'full';
+  if (mobileModeEl) mobileModeEl.value = appState.prefs.mobileCardMode === 'full' ? 'full' : 'compressed';
 
   renderImportConfirmBar();
   renderSettingsUsers();
@@ -5143,9 +5244,11 @@ function handleInstantSettingsChange() {
   const strictEl = document.getElementById('strictLiveOnlyInput');
   const unitEl = document.getElementById('unitSizeInput');
   const densityEl = document.getElementById('defaultDensitySelect');
+  const mobileModeEl = document.getElementById('mobileCardModeSelect');
   if (strictEl) appState.prefs.strictLiveOnly = strictEl.checked;
   if (unitEl) appState.prefs.unitSize = Math.max(1, parseFloat(unitEl.value) || 100);
   if (densityEl) appState.prefs.density = densityEl.value === 'compact' ? 'compact' : 'full';
+  if (mobileModeEl) appState.prefs.mobileCardMode = mobileModeEl.value === 'full' ? 'full' : 'compressed';
   persistPrefs();
   rebuildGamesForActiveUser();
   renderAll();

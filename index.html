@@ -361,12 +361,21 @@
               <p class="text-xs text-slate-400 mt-0.5">Control whether matchup edges appear under scorecards and how live slates load</p>
             </div>
 
-            <div class="space-y-1.5">
-              <label for="defaultDensitySelect" class="block text-xs font-semibold text-slate-300">Scoreboard Edges</label>
-              <select id="defaultDensitySelect" onchange="handleInstantSettingsChange()" class="w-full bg-[#090c12] border border-[#28334a] rounded-lg px-3 py-2 text-xs font-semibold text-white focus:outline-none focus:border-emerald-500">
-                <option value="full">Edges: On (Scores + Expert Matchup Edges)</option>
-                <option value="compact">Edges: Off (Clean Scores Only)</option>
-              </select>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="space-y-1.5">
+                <label for="mobileCardModeSelect" class="block text-xs font-semibold text-slate-300">Mobile Scorecards</label>
+                <select id="mobileCardModeSelect" onchange="handleInstantSettingsChange()" class="w-full bg-[#090c12] border border-[#28334a] rounded-lg px-3 py-2 text-xs font-semibold text-white focus:outline-none focus:border-emerald-500">
+                  <option value="compressed">Compressed Scorebugs (Default)</option>
+                  <option value="full">Full-Sized Scorecards</option>
+                </select>
+              </div>
+              <div class="space-y-1.5">
+                <label for="defaultDensitySelect" class="block text-xs font-semibold text-slate-300">Scoreboard Edges</label>
+                <select id="defaultDensitySelect" onchange="handleInstantSettingsChange()" class="w-full bg-[#090c12] border border-[#28334a] rounded-lg px-3 py-2 text-xs font-semibold text-white focus:outline-none focus:border-emerald-500">
+                  <option value="full">Edges: On (Scores + Matchup Edges)</option>
+                  <option value="compact">Edges: Off (Clean Scores Only)</option>
+                </select>
+              </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
