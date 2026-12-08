@@ -86,9 +86,12 @@
       </a>
 
       <!-- Zone 2: Primary Navigation Links (Desktop) -->
-      <nav class="hidden md:flex items-center gap-7 text-sm">
+      <nav class="hidden md:flex items-center gap-5 lg:gap-7 text-sm">
         <button id="navScoreboardBtn" onclick="switchMainView('scoreboard')" class="nav-link py-1 border-b-2 border-rose-500 text-white font-bold whitespace-nowrap shrink-0 transition">
           Scores
+        </button>
+        <button id="navStatsBtn" onclick="switchMainView('stats')" class="nav-link py-1 border-b-2 border-transparent text-slate-400 hover:text-white font-semibold whitespace-nowrap shrink-0 transition">
+          Stats
         </button>
         <button id="navEdgesBtn" onclick="switchMainView('edges')" class="nav-link py-1 border-b-2 border-transparent text-slate-400 hover:text-white font-semibold whitespace-nowrap shrink-0 transition">
           Matchup Edges
@@ -99,9 +102,8 @@
         <button id="navNewsBtn" onclick="switchMainView('news')" class="nav-link py-1 border-b-2 border-transparent text-slate-400 hover:text-white font-semibold whitespace-nowrap shrink-0 transition">
           News
         </button>
-        <button id="navRecordBtn" onclick="switchMainView('record')" class="nav-link py-1 border-b-2 border-transparent text-slate-400 hover:text-white font-semibold whitespace-nowrap shrink-0 transition flex items-center gap-1.5">
-          <span>My Record</span>
-          <span id="headerRecordText" class="text-xs font-mono tabular-nums text-emerald-400">0-0</span>
+        <button id="navSettingsBtn" onclick="switchMainView('settings')" class="nav-link py-1 border-b-2 border-transparent text-slate-400 hover:text-white font-semibold whitespace-nowrap shrink-0 transition">
+          Settings
         </button>
       </nav>
 
@@ -134,26 +136,11 @@
     <section id="scoreboardView" class="space-y-6">
       <!-- Scoreboard Controls & Date Strip -->
       <div class="bg-[#0d121c] border border-[#1e2738] rounded-xl overflow-hidden">
-        <!-- Row 1: League Tabs + Workspace Actions -->
-        <div class="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 border-b border-[#161e2e]">
+        <!-- Row 1: League Tabs + Sync -->
+        <div class="px-4 py-2.5 flex items-center justify-between gap-3 border-b border-[#161e2e]">
           <div id="scoreboardSportTabs" class="flex items-center gap-1 overflow-x-auto no-scrollbar"></div>
 
-          <div class="flex items-center gap-2 shrink-0 flex-wrap">
-            <button id="toggleRecOnly" onclick="toggleFilterFlag('recOnly')" class="min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white transition whitespace-nowrap shrink-0">
-              Matchup Edges Only
-            </button>
-            <button id="toggleTop25" onclick="toggleFilterFlag('top25Only')" class="min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white transition whitespace-nowrap shrink-0">
-              Top 25
-            </button>
-            <button id="densityToggleBtn" onclick="toggleDensityMode()" class="min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white transition whitespace-nowrap shrink-0">
-              <span id="densityBtnText">Edges: On</span>
-            </button>
-            <button onclick="openSettingsDrawer('order')" class="min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white transition whitespace-nowrap shrink-0">
-              Reorder Sports
-            </button>
-            <button onclick="openSettingsDrawer()" class="min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white transition whitespace-nowrap shrink-0">
-              Favorites &amp; Users
-            </button>
+          <div class="flex items-center gap-2 shrink-0">
             <button id="syncBtn" onclick="syncAllData(true)" class="min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-emerald-400 border border-[#1e2738] hover:bg-[#171f30] transition flex items-center gap-1.5 whitespace-nowrap shrink-0" title="Refresh Live Scores">
               <span id="syncIcon" class="inline-block leading-none">↻</span>
               <span id="lastSyncText" class="font-mono text-[11px] text-slate-400">Syncing</span>
@@ -174,7 +161,7 @@
             <h2 class="font-display text-xl font-bold tracking-wide text-white uppercase">My Teams</h2>
             <span id="myTeamsCountMeta" class="text-xs font-mono text-slate-400 tabular-nums">0 games</span>
           </div>
-          <button onclick="openSettingsDrawer()" class="text-xs font-semibold text-slate-400 hover:text-white transition whitespace-nowrap shrink-0">Manage Teams</button>
+          <button onclick="switchMainView('settings', 'favorites')" class="text-xs font-semibold text-slate-400 hover:text-white transition whitespace-nowrap shrink-0">Manage Teams</button>
         </div>
         <div id="myTeamsGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
       </div>
@@ -197,7 +184,56 @@
       </div>
     </section>
 
-    <!-- VIEW 2: EXPERT MATCHUP EDGES BOARD -->
+    <!-- VIEW 2: IN-DEPTH STATS REFERENCE (BASEBALL-REFERENCE STYLE) -->
+    <section id="statsView" class="hidden space-y-5">
+      <div class="flex flex-wrap items-end justify-between gap-4 border-b border-[#1b2232] pb-4">
+        <div class="space-y-1 max-w-2xl">
+          <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-white tracking-tight uppercase" style="text-wrap: balance;">Stats Reference</h2>
+          <p class="text-xs sm:text-sm text-slate-400">Sortable league team statistics, leaderboards, and active team rosters with season-by-season player splits.</p>
+        </div>
+        <div id="statsSportTabs" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
+      </div>
+
+      <!-- Stats Workspace Toolbar -->
+      <div id="statsToolbar" class="bg-[#0d121c] border border-[#1e2738] rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <button onclick="setStatsSubView('team')" id="statsSubBtn-team" class="stats-sub-btn min-h-[36px] px-3.5 py-1.5 rounded-md text-xs font-bold bg-white text-slate-950 transition whitespace-nowrap shrink-0">
+            Team Stats
+          </button>
+          <button onclick="setStatsSubView('leaders')" id="statsSubBtn-leaders" class="stats-sub-btn min-h-[36px] px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white transition whitespace-nowrap shrink-0">
+            League Leaders
+          </button>
+          <button onclick="setStatsSubView('roster')" id="statsSubBtn-roster" class="stats-sub-btn min-h-[36px] px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white transition whitespace-nowrap shrink-0">
+            Team Roster
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <!-- MLB Batting / Pitching Group Toggle -->
+          <div id="statsMlbGroupToggle" class="hidden flex items-center gap-1 p-0.5 bg-[#101520] border border-[#1e2738] rounded-lg">
+            <button type="button" onclick="setMlbStatGroup('hitting')" id="mlbGroupBtn-hitting" class="px-3 py-1.5 rounded-md text-xs font-bold bg-emerald-500 text-slate-950 transition whitespace-nowrap shrink-0">
+              Batting
+            </button>
+            <button type="button" onclick="setMlbStatGroup('pitching')" id="mlbGroupBtn-pitching" class="px-3 py-1.5 rounded-md text-xs font-semibold text-slate-300 hover:text-white transition whitespace-nowrap shrink-0">
+              Pitching
+            </button>
+          </div>
+
+          <!-- Team Selector (Shown in Team Roster sub-view) -->
+          <select id="statsTeamSelect" onchange="handleStatsTeamChange(this.value)" aria-label="Select Team" class="hidden min-h-[36px] max-w-[220px] bg-[#101520] border border-[#28334a] rounded-lg px-3 py-1.5 text-xs font-semibold text-white focus:outline-none focus:border-emerald-500"></select>
+
+          <!-- Season Selector -->
+          <select id="statsSeasonSelect" onchange="handleStatsSeasonChange(this.value)" aria-label="Select Season" class="hidden min-h-[36px] bg-[#101520] border border-[#28334a] rounded-lg px-2.5 py-1.5 text-xs font-mono font-semibold text-white focus:outline-none focus:border-emerald-500"></select>
+
+          <!-- Quick Search Filter -->
+          <input id="statsSearchInput" type="text" oninput="handleStatsSearchInput(this.value)" placeholder="Filter team or player..." class="min-h-[36px] w-44 sm:w-52 bg-[#101520] border border-[#28334a] rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+        </div>
+      </div>
+
+      <div id="statsContentContainer" class="space-y-4"></div>
+    </section>
+
+    <!-- VIEW 3: EXPERT MATCHUP EDGES BOARD -->
     <section id="edgesView" class="hidden space-y-6">
       <div class="flex flex-wrap items-end justify-between gap-4 border-b border-[#1b2232] pb-4">
         <div class="space-y-1 max-w-2xl">
@@ -210,7 +246,7 @@
       <div id="expertEdgesContainer" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
     </section>
 
-    <!-- VIEW 3: LIVE LEAGUE STANDINGS -->
+    <!-- VIEW 4: LIVE LEAGUE STANDINGS -->
     <section id="standingsView" class="hidden space-y-5">
       <div class="flex flex-wrap items-end justify-between gap-3 border-b border-[#1b2232] pb-4">
         <div>
@@ -223,7 +259,7 @@
       <div id="standingsContainer" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
     </section>
 
-    <!-- VIEW 4: ESPN SPORTS WIRE / NEWS -->
+    <!-- VIEW 5: ESPN SPORTS WIRE / NEWS -->
     <section id="newsView" class="hidden space-y-5">
       <div class="flex flex-wrap items-end justify-between gap-3 border-b border-[#1b2232] pb-4">
         <div>
@@ -237,95 +273,252 @@
       <div id="newsFeedGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
     </section>
 
-    <!-- VIEW 5: MY RECORD & PICK TRACKER -->
-    <section id="recordView" class="hidden space-y-6">
+    <!-- VIEW 6: UNIFIED SETTINGS HUB & MY RECORD -->
+    <section id="settingsView" class="hidden space-y-6">
+      <!-- Page Header -->
       <div class="flex flex-wrap items-end justify-between gap-3 border-b border-[#1b2232] pb-4">
         <div>
-          <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-white tracking-tight uppercase">My Record &amp; Pick Ledger</h2>
-          <p class="text-xs sm:text-sm text-slate-400">User: <span id="recordProfileName" class="font-bold text-white">User 1</span> · 1 Unit = <span id="unitSizeDisplay" class="font-mono text-emerald-400 font-bold tabular-nums">$100</span> (Editable in Favorites &amp; Users)</p>
+          <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-white tracking-tight uppercase">Settings &amp; Personalization</h2>
+          <p class="text-xs sm:text-sm text-slate-400">Active User: <span id="recordProfileName" class="font-bold text-white">User 1</span> · Preferences, hidden leagues, favorite teams, and pick record are saved per user in this browser</p>
         </div>
         <div class="flex items-center gap-2">
-          <button onclick="openLogPlayModal()" class="min-h-[40px] px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition whitespace-nowrap shrink-0">
-            Log Play
+          <button type="button" onclick="clearApiCacheAndSync()" class="min-h-[40px] px-4 py-2 rounded-lg bg-[#101520] hover:bg-[#171f30] border border-[#1e2738] text-xs font-semibold text-slate-200 transition whitespace-nowrap shrink-0">
+            Clear Cache &amp; Resync
           </button>
-          <button onclick="switchMainView('scoreboard')" class="min-h-[40px] px-4 py-2 rounded-lg bg-[#101520] hover:bg-[#171f30] border border-[#1e2738] text-xs font-semibold text-slate-200 transition whitespace-nowrap shrink-0">
+          <button type="button" onclick="switchMainView('scoreboard')" class="min-h-[40px] px-4 py-2 rounded-lg bg-white hover:bg-slate-200 text-slate-950 text-xs font-bold transition whitespace-nowrap shrink-0">
             Back to Scores
           </button>
         </div>
       </div>
 
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
-          <p class="text-xs font-semibold text-slate-400">Net Units</p>
-          <p id="kpiNetUnits" class="text-2xl sm:text-3xl font-bold font-mono tabular-nums mt-1 text-emerald-400">+0.00u</p>
-          <p id="kpiPendingUnits" class="text-xs text-slate-400 font-mono tabular-nums mt-1">0.00u pending</p>
+      <!-- Two-Column Settings Workspace -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+        <!-- Column 1: Scoreboard Display & Sports Order / Visibility -->
+        <div class="space-y-5">
+          <!-- Display & Edges Preferences -->
+          <div id="settingsDisplaySection" class="bg-[#101520] border border-[#1e2738] rounded-xl p-5 space-y-4">
+            <div>
+              <h3 class="text-sm font-bold text-white">Scoreboard Display</h3>
+              <p class="text-xs text-slate-400 mt-0.5">Control whether matchup edges appear under scorecards and how live slates load</p>
+            </div>
+
+            <div class="space-y-1.5">
+              <label for="defaultDensitySelect" class="block text-xs font-semibold text-slate-300">Scoreboard Edges</label>
+              <select id="defaultDensitySelect" onchange="handleInstantSettingsChange()" class="w-full bg-[#090c12] border border-[#28334a] rounded-lg px-3 py-2 text-xs font-semibold text-white focus:outline-none focus:border-emerald-500">
+                <option value="full">Edges: On (Scores + Expert Matchup Edges)</option>
+                <option value="compact">Edges: Off (Clean Scores Only)</option>
+              </select>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+              <div class="space-y-1.5">
+                <label for="unitSizeInput" class="block text-xs font-semibold text-slate-300">1 Unit Size ($)</label>
+                <input id="unitSizeInput" type="number" min="1" step="5" value="100" onchange="handleInstantSettingsChange()" class="w-full bg-[#090c12] border border-[#28334a] rounded-lg px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-emerald-500" />
+              </div>
+              <label class="flex items-center gap-2.5 cursor-pointer py-2 px-3 rounded-lg bg-[#090c12] border border-[#1e2738]">
+                <input id="strictLiveOnlyInput" type="checkbox" onchange="handleInstantSettingsChange()" class="w-4 h-4 accent-emerald-500 rounded shrink-0" />
+                <span class="text-xs text-slate-200 font-medium">Live Schedule Only</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Sports Order & Visibility -->
+          <div id="settingsSportOrderSection" class="bg-[#101520] border border-[#1e2738] rounded-xl p-5 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-bold text-emerald-400">Sports Order &amp; Visibility</h3>
+                <p class="text-xs text-slate-400 mt-0.5">Reorder leagues or hide sports everywhere except Matchup Edges</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="showAllSports()" class="text-xs font-semibold text-emerald-400 hover:text-emerald-300 transition whitespace-nowrap">Show All</button>
+                <span class="text-slate-600">·</span>
+                <button type="button" onclick="resetSportOrder()" class="text-xs font-semibold text-slate-400 hover:text-white transition whitespace-nowrap">Reset Order</button>
+              </div>
+            </div>
+            <div id="settingsSportOrderList" class="space-y-1.5"></div>
+          </div>
         </div>
-        <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
-          <p class="text-xs font-semibold text-slate-400">Net Profit</p>
-          <p id="kpiNetProfit" class="text-2xl sm:text-3xl font-bold font-mono tabular-nums mt-1 text-emerald-400">$0</p>
-          <p id="kpiRoi" class="text-xs text-slate-400 font-mono tabular-nums mt-1">ROI: 0.0%</p>
-        </div>
-        <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
-          <p class="text-xs font-semibold text-slate-400">Win Rate</p>
-          <p id="kpiWinRate" class="text-2xl sm:text-3xl font-bold font-mono tabular-nums mt-1 text-white">0.0%</p>
-          <p class="text-xs text-slate-400 mt-1">Settled plays</p>
-        </div>
-        <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
-          <p class="text-xs font-semibold text-slate-400">Record (W-L-P)</p>
-          <p id="kpiRecordWLP" class="text-2xl sm:text-3xl font-bold font-mono tabular-nums mt-1 text-white">0-0-0</p>
-          <p id="kpiTotalBets" class="text-xs text-slate-400 mt-1">0 logged plays</p>
+
+        <!-- Column 2: Favorites, Users & Streaming Providers -->
+        <div class="space-y-5">
+          <!-- Favorite Teams Section -->
+          <div id="settingsFavoritesSection" class="bg-[#101520] border border-[#1e2738] rounded-xl p-5 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold text-amber-400">Favorite Teams</h3>
+              <span class="text-xs text-slate-400">Pinned to My Teams</span>
+            </div>
+            <div id="settingsFavList" class="flex flex-wrap gap-2"></div>
+            <div class="pt-2 border-t border-[#182030] space-y-2.5">
+              <p class="text-xs font-semibold text-slate-300">Add Team to Favorites</p>
+              <div class="grid grid-cols-3 gap-2">
+                <select id="favSportSelect" onchange="populateTeamDropdown()" class="col-span-1 bg-[#090c12] border border-[#28334a] rounded-lg px-2.5 py-2 text-xs text-white font-semibold focus:outline-none focus:border-emerald-500"></select>
+                <select id="favTeamSelect" class="col-span-2 bg-[#090c12] border border-[#28334a] rounded-lg px-2.5 py-2 text-xs text-white font-semibold focus:outline-none focus:border-emerald-500"></select>
+              </div>
+              <button type="button" onclick="addSelectedFavoriteTeam()" class="w-full py-2 px-4 rounded-lg bg-white hover:bg-slate-200 text-slate-950 text-xs font-bold transition">
+                Pin Team
+              </button>
+            </div>
+          </div>
+
+          <!-- User Profiles & JSON Backup Section -->
+          <div id="settingsUsersSection" class="bg-[#101520] border border-[#1e2738] rounded-xl p-5 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold text-white">User Profiles</h3>
+              <span class="text-xs text-slate-400">Saved per browser</span>
+            </div>
+            <div id="settingsUsersList" class="space-y-2"></div>
+            <div class="flex items-center gap-2 pt-1">
+              <input id="newUserNameInput" type="text" maxlength="28" placeholder="New user name (e.g. Nick, Alex)..." class="flex-1 bg-[#090c12] border border-[#28334a] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500" />
+              <button type="button" onclick="createNewUserProfile()" class="px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold whitespace-nowrap shrink-0">
+                Add User
+              </button>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#182030]">
+              <span class="text-[11px] text-slate-400">Move profiles between browsers or URLs</span>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="exportProfilesBackup()" class="px-3 py-1.5 rounded-md bg-[#090c12] hover:bg-[#171f30] border border-[#28334a] text-xs font-semibold text-slate-200 whitespace-nowrap shrink-0 transition">
+                  Export Backup
+                </button>
+                <button type="button" onclick="triggerProfilesImport()" class="px-3 py-1.5 rounded-md bg-[#090c12] hover:bg-[#171f30] border border-[#28334a] text-xs font-semibold text-slate-200 whitespace-nowrap shrink-0 transition">
+                  Import Backup
+                </button>
+                <input id="importProfilesFileInput" type="file" accept="application/json,.json" onchange="handleProfilesFileSelected(event)" class="hidden" />
+              </div>
+            </div>
+            <div id="importProfilesConfirmBar" class="hidden p-3 rounded-lg bg-[#090c12] border border-emerald-500/40 space-y-2.5"></div>
+          </div>
+
+          <!-- TV & Streaming Providers Section -->
+          <div id="settingsStreamingSection" class="bg-[#101520] border border-[#1e2738] rounded-xl p-5 space-y-3">
+            <div>
+              <h3 class="text-sm font-bold text-emerald-400">TV &amp; Streaming Providers</h3>
+              <p class="text-[11px] text-slate-400 mt-0.5">Preferences only — no login credentials are ever stored</p>
+            </div>
+
+            <div class="space-y-1.5">
+              <label for="primaryCableSelect" class="block text-xs font-semibold text-slate-300">Primary Cable / Live TV Provider</label>
+              <select id="primaryCableSelect" onchange="updatePrimaryCableProvider(this.value)" class="w-full bg-[#090c12] border border-[#28334a] rounded-lg px-3 py-2 text-xs text-white font-semibold focus:outline-none focus:border-emerald-500"></select>
+            </div>
+
+            <div class="space-y-1.5">
+              <p class="text-xs font-semibold text-slate-300">Connected Services</p>
+              <div id="streamingProviderToggles" class="grid grid-cols-2 gap-2"></div>
+            </div>
+
+            <div class="pt-2 border-t border-[#182030] space-y-2">
+              <p class="text-xs font-semibold text-slate-300">Add Any Custom Provider</p>
+              <div class="grid grid-cols-5 gap-2">
+                <input id="customProviderNameInput" type="text" maxlength="28" placeholder="Provider name" class="col-span-2 bg-[#090c12] border border-[#28334a] rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500" />
+                <input id="customProviderUrlInput" type="url" placeholder="https://..." class="col-span-2 bg-[#090c12] border border-[#28334a] rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500" />
+                <button type="button" onclick="addCustomStreamingProvider()" class="col-span-1 px-2.5 py-2 rounded-lg bg-[#171f30] hover:bg-white hover:text-slate-950 text-white text-xs font-bold whitespace-nowrap transition">
+                  Add
+                </button>
+              </div>
+              <div id="customProvidersList" class="flex flex-wrap gap-2"></div>
+            </div>
+          </div>
         </div>
       </div>
 
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div class="lg:col-span-2 bg-[#101520] border border-[#1e2738] rounded-xl p-4 sm:p-5">
-          <div class="flex items-center justify-between mb-3">
-            <h3 class="text-xs font-bold text-slate-300">Performance by League (Net Units)</h3>
-            <span id="recordChartLeaguesMeta" class="text-xs text-slate-400 font-mono">NFL · NBA · NHL · NCAAF · NCAAM · MLB · EPL</span>
-          </div>
-          <div class="h-52 w-full">
-            <canvas id="sportPerformanceChart"></canvas>
-          </div>
-        </div>
-
-        <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4 sm:p-5 flex flex-col justify-between">
+      <!-- My Record Section Kept Inside Settings (with Clear History) -->
+      <div id="settingsRecordSection" class="pt-6 border-t border-[#1b2232] space-y-5">
+        <div class="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h3 class="text-xs font-bold text-slate-300 mb-3">Market Split</h3>
-            <div id="marketSplitBreakdown" class="space-y-2 text-xs"></div>
+            <h3 class="font-display text-xl sm:text-2xl font-extrabold text-white tracking-tight uppercase">My Record &amp; Pick History</h3>
+            <p class="text-xs text-slate-400">1 Unit = <span id="unitSizeDisplay" class="font-mono text-emerald-400 font-bold tabular-nums">$100</span> · Grade picks or clear your pick history anytime</p>
           </div>
-          <div class="pt-4 mt-4 border-t border-[#1e2738]">
-            <button onclick="seedDemoBetsIfEmpty(true)" class="w-full py-2 px-4 rounded-lg bg-[#171f30] hover:bg-[#1f293f] text-xs font-semibold text-slate-200 transition">
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="openLogPlayModal()" class="min-h-[38px] px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition whitespace-nowrap shrink-0">
+              Log Play
+            </button>
+            <button type="button" onclick="seedDemoBetsIfEmpty(true)" class="min-h-[38px] px-3.5 py-2 rounded-lg bg-[#101520] hover:bg-[#171f30] border border-[#1e2738] text-xs font-semibold text-slate-200 transition whitespace-nowrap shrink-0">
               Load Sample Ledger
+            </button>
+            <button type="button" onclick="requestClearBetHistory()" class="min-h-[38px] px-3.5 py-2 rounded-lg bg-[#101520] hover:bg-rose-500/15 border border-rose-500/35 text-xs font-bold text-rose-400 transition whitespace-nowrap shrink-0">
+              Clear History
             </button>
           </div>
         </div>
-      </div>
 
-      <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
-        <div class="px-4 py-3 border-b border-[#1e2738] flex flex-wrap items-center justify-between gap-2">
-          <h3 class="text-xs font-bold text-slate-300">Logged Plays</h3>
-          <div class="flex items-center gap-1.5">
-            <button onclick="setBetFilter('ALL')" class="bet-filter-btn px-3 py-1.5 rounded-md text-xs font-bold bg-white text-slate-950" data-bfilter="ALL">All</button>
-            <button onclick="setBetFilter('pending')" class="bet-filter-btn px-3 py-1.5 rounded-md text-xs font-semibold bg-[#171f30] text-slate-300" data-bfilter="pending">Pending</button>
-            <button onclick="setBetFilter('win')" class="bet-filter-btn px-3 py-1.5 rounded-md text-xs font-semibold bg-[#171f30] text-slate-300" data-bfilter="win">Won</button>
-            <button onclick="setBetFilter('loss')" class="bet-filter-btn px-3 py-1.5 rounded-md text-xs font-semibold bg-[#171f30] text-slate-300" data-bfilter="loss">Lost</button>
+        <!-- Inline Two-Step Clear History Confirmation -->
+        <div id="clearHistoryConfirmBar" class="hidden p-3.5 rounded-xl bg-[#101520] border border-rose-500/45 flex flex-wrap items-center justify-between gap-3">
+          <p class="text-xs text-slate-200">Clear all logged plays and reset <strong class="text-white">My Record</strong> stats for the active user?</p>
+          <div class="flex items-center gap-2 shrink-0">
+            <button type="button" onclick="confirmClearBetHistory()" class="px-3.5 py-1.5 rounded-md bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold whitespace-nowrap">
+              Confirm Clear History
+            </button>
+            <button type="button" onclick="cancelClearBetHistory()" class="px-3 py-1.5 rounded-md bg-[#171f30] hover:bg-[#222d44] text-slate-300 text-xs font-semibold whitespace-nowrap">
+              Cancel
+            </button>
           </div>
         </div>
-        <div class="overflow-x-auto">
-          <table class="w-full text-left border-collapse">
-            <thead>
-              <tr class="border-b border-[#1e2738] text-xs font-semibold text-slate-400 bg-[#0c1018]">
-                <th class="py-2.5 px-4">League &amp; Matchup</th>
-                <th class="py-2.5 px-4">Selection &amp; Matchup Reason</th>
-                <th class="py-2.5 px-4">Odds</th>
-                <th class="py-2.5 px-4">Stake</th>
-                <th class="py-2.5 px-4">Status</th>
-                <th class="py-2.5 px-4 text-right">Net</th>
-                <th class="py-2.5 px-4 text-right">Grade</th>
-              </tr>
-            </thead>
-            <tbody id="betHistoryTableBody" class="divide-y divide-[#1e2738] text-xs"></tbody>
-          </table>
+
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
+            <p class="text-xs font-semibold text-slate-400">Net Units</p>
+            <p id="kpiNetUnits" class="text-2xl sm:text-3xl font-bold font-mono tabular-nums mt-1 text-emerald-400">+0.00u</p>
+            <p id="kpiPendingUnits" class="text-xs text-slate-400 font-mono tabular-nums mt-1">0.00u pending</p>
+          </div>
+          <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
+            <p class="text-xs font-semibold text-slate-400">Net Profit</p>
+            <p id="kpiNetProfit" class="text-2xl sm:text-3xl font-bold font-mono tabular-nums mt-1 text-emerald-400">$0</p>
+            <p id="kpiRoi" class="text-xs text-slate-400 font-mono tabular-nums mt-1">ROI: 0.0%</p>
+          </div>
+          <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
+            <p class="text-xs font-semibold text-slate-400">Win Rate</p>
+            <p id="kpiWinRate" class="text-2xl sm:text-3xl font-bold font-mono tabular-nums mt-1 text-white">0.0%</p>
+            <p class="text-xs text-slate-400 mt-1">Settled plays</p>
+          </div>
+          <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
+            <p class="text-xs font-semibold text-slate-400">Record (W-L-P)</p>
+            <p id="kpiRecordWLP" class="text-2xl sm:text-3xl font-bold font-mono tabular-nums mt-1 text-white">0-0-0</p>
+            <p id="kpiTotalBets" class="text-xs text-slate-400 mt-1">0 logged plays</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div class="lg:col-span-2 bg-[#101520] border border-[#1e2738] rounded-xl p-4 sm:p-5">
+            <div class="flex items-center justify-between mb-3">
+              <h4 class="text-xs font-bold text-slate-300">Performance by League (Net Units)</h4>
+              <span id="recordChartLeaguesMeta" class="text-xs text-slate-400 font-mono">NFL · NBA · NHL · NCAAF · NCAAM · MLB · EPL</span>
+            </div>
+            <div class="h-52 w-full">
+              <canvas id="sportPerformanceChart"></canvas>
+            </div>
+          </div>
+
+          <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4 sm:p-5">
+            <h4 class="text-xs font-bold text-slate-300 mb-3">Market Split</h4>
+            <div id="marketSplitBreakdown" class="space-y-2 text-xs"></div>
+          </div>
+        </div>
+
+        <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+          <div class="px-4 py-3 border-b border-[#1e2738] flex flex-wrap items-center justify-between gap-2">
+            <h4 class="text-xs font-bold text-slate-300">Logged Plays</h4>
+            <div class="flex items-center gap-1.5">
+              <button onclick="setBetFilter('ALL')" class="bet-filter-btn px-3 py-1.5 rounded-md text-xs font-bold bg-white text-slate-950" data-bfilter="ALL">All</button>
+              <button onclick="setBetFilter('pending')" class="bet-filter-btn px-3 py-1.5 rounded-md text-xs font-semibold bg-[#171f30] text-slate-300" data-bfilter="pending">Pending</button>
+              <button onclick="setBetFilter('win')" class="bet-filter-btn px-3 py-1.5 rounded-md text-xs font-semibold bg-[#171f30] text-slate-300" data-bfilter="win">Won</button>
+              <button onclick="setBetFilter('loss')" class="bet-filter-btn px-3 py-1.5 rounded-md text-xs font-semibold bg-[#171f30] text-slate-300" data-bfilter="loss">Lost</button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-[#1e2738] text-xs font-semibold text-slate-400 bg-[#0c1018]">
+                  <th class="py-2.5 px-4">League &amp; Matchup</th>
+                  <th class="py-2.5 px-4">Selection &amp; Matchup Reason</th>
+                  <th class="py-2.5 px-4">Odds</th>
+                  <th class="py-2.5 px-4">Stake</th>
+                  <th class="py-2.5 px-4">Status</th>
+                  <th class="py-2.5 px-4 text-right">Net</th>
+                  <th class="py-2.5 px-4 text-right">Grade</th>
+                </tr>
+              </thead>
+              <tbody id="betHistoryTableBody" class="divide-y divide-[#1e2738] text-xs"></tbody>
+            </table>
+          </div>
         </div>
       </div>
     </section>
@@ -401,10 +594,13 @@
   </div>
 
   <!-- ==================== MOBILE BOTTOM THUMB BAR ==================== -->
-  <nav class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#090c12]/95 backdrop-blur-md border-t border-[#1b2232] px-2 pt-1 pb-[calc(env(safe-area-inset-bottom)+0.25rem)]">
-    <div class="grid grid-cols-5 gap-1 text-center">
+  <nav class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#090c12]/95 backdrop-blur-md border-t border-[#1b2232] px-1 pt-1 pb-[calc(env(safe-area-inset-bottom)+0.25rem)]">
+    <div class="grid grid-cols-6 gap-0.5 text-center">
       <button onclick="switchMainView('scoreboard')" id="mobTab-scoreboard" class="mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-white font-bold">
         <span class="text-[11px]">Scores</span>
+      </button>
+      <button onclick="switchMainView('stats')" id="mobTab-stats" class="mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-slate-400 font-semibold">
+        <span class="text-[11px]">Stats</span>
       </button>
       <button onclick="switchMainView('edges')" id="mobTab-edges" class="mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-slate-400 font-semibold">
         <span class="text-[11px]">Edges</span>
@@ -415,119 +611,25 @@
       <button onclick="switchMainView('news')" id="mobTab-news" class="mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-slate-400 font-semibold">
         <span class="text-[11px]">News</span>
       </button>
-      <button onclick="switchMainView('record')" id="mobTab-record" class="mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-slate-400 font-semibold">
-        <span class="text-[11px]">Record</span>
+      <button onclick="switchMainView('settings')" id="mobTab-settings" class="mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-slate-400 font-semibold">
+        <span class="text-[11px]">Settings</span>
       </button>
     </div>
   </nav>
 
-  <!-- ==================== SETTINGS & FAVORITES DRAWER ==================== -->
-  <div id="settingsModal" class="fixed inset-0 z-50 hidden">
-    <div onclick="closeSettingsDrawer()" class="fixed inset-0 bg-black/80 backdrop-blur-sm"></div>
-    <div class="fixed inset-y-0 right-0 w-full max-w-lg bg-[#090c12] border-l border-[#1e2738] shadow-2xl flex flex-col overflow-hidden">
-      <div class="px-5 py-4 bg-[#101520] border-b border-[#1e2738] flex items-center justify-between">
-        <div>
-          <h3 class="text-base font-bold text-white">Users, Sports Order &amp; Favorites</h3>
-          <p class="text-xs text-slate-400">Each user keeps their own sports order, favorite teams, and pick record in this browser</p>
-        </div>
-        <button onclick="closeSettingsDrawer()" class="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-[#171f30] hover:bg-[#222d44] text-slate-300 hover:text-white" aria-label="Close Settings">
+  <!-- ==================== PLAYER REFERENCE STATS MODAL ==================== -->
+  <div id="playerRefModal" class="fixed inset-0 z-50 hidden">
+    <div onclick="closePlayerReference()" class="fixed inset-0 bg-black/80 backdrop-blur-sm"></div>
+    <div class="fixed inset-y-0 right-0 w-full max-w-4xl bg-[#090c12] border-l border-[#1e2738] shadow-2xl flex flex-col overflow-hidden">
+      <div class="px-5 py-4 bg-[#101520] border-b border-[#1e2738] flex items-center justify-between gap-3 shrink-0">
+        <div id="playerRefHeader" class="min-w-0"></div>
+        <button type="button" onclick="closePlayerReference()" class="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-[#171f30] hover:bg-[#222d44] text-slate-300 hover:text-white shrink-0" aria-label="Close Player Stats">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
       </div>
-
-      <div id="settingsDrawerBody" class="flex-1 overflow-y-auto p-5 space-y-6">
-        <!-- User Profiles Section -->
-        <div class="space-y-3">
-          <div class="flex items-center justify-between">
-            <label class="text-xs font-bold text-white">User Profiles</label>
-            <span class="text-xs text-slate-400">Saved per browser</span>
-          </div>
-          <div id="settingsUsersList" class="space-y-2"></div>
-          <div class="flex items-center gap-2 pt-1">
-            <input id="newUserNameInput" type="text" maxlength="28" placeholder="New user name (e.g. Nick, Alex)..." class="flex-1 bg-[#101520] border border-[#28334a] rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500" />
-            <button onclick="createNewUserProfile()" class="px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold whitespace-nowrap shrink-0">
-              Add User
-            </button>
-          </div>
-          <div class="flex items-center justify-between gap-2 pt-1">
-            <span class="text-[11px] text-slate-400">Move profiles between browsers or URLs</span>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <button type="button" onclick="exportProfilesBackup()" class="px-3 py-1.5 rounded-md bg-[#101520] hover:bg-[#171f30] border border-[#28334a] text-xs font-semibold text-slate-200 whitespace-nowrap shrink-0 transition">
-                Export Backup
-              </button>
-              <button type="button" onclick="triggerProfilesImport()" class="px-3 py-1.5 rounded-md bg-[#101520] hover:bg-[#171f30] border border-[#28334a] text-xs font-semibold text-slate-200 whitespace-nowrap shrink-0 transition">
-                Import Backup
-              </button>
-              <input id="importProfilesFileInput" type="file" accept="application/json,.json" onchange="handleProfilesFileSelected(event)" class="hidden" />
-            </div>
-          </div>
-          <div id="importProfilesConfirmBar" class="hidden p-3 rounded-lg bg-[#101520] border border-emerald-500/40 space-y-2.5"></div>
-        </div>
-
-        <!-- Custom Sports Order Section -->
-        <div id="settingsSportOrderSection" class="pt-4 border-t border-[#1e2738] space-y-3">
-          <div class="flex items-center justify-between">
-            <div>
-              <label class="text-xs font-bold text-emerald-400">Sports Order</label>
-              <p class="text-[11px] text-slate-400">Drag rows or use arrows to reorder leagues for this user</p>
-            </div>
-            <button onclick="resetSportOrder()" class="text-xs font-semibold text-slate-400 hover:text-white transition">Reset Order</button>
-          </div>
-          <div id="settingsSportOrderList" class="space-y-1.5"></div>
-        </div>
-
-        <!-- Pinned Favorite Teams Section -->
-        <div class="pt-4 border-t border-[#1e2738] space-y-3">
-          <div class="flex items-center justify-between">
-            <label class="text-xs font-bold text-amber-400">Favorite Teams</label>
-            <span class="text-xs text-slate-400">Pinned for active user</span>
-          </div>
-          <div id="settingsFavList" class="flex flex-wrap gap-2"></div>
-          <div class="pt-2 space-y-2.5">
-            <p class="text-xs font-semibold text-slate-300">Add Team to Favorites</p>
-            <div class="grid grid-cols-3 gap-2">
-              <select id="favSportSelect" onchange="populateTeamDropdown()" class="col-span-1 bg-[#101520] border border-[#28334a] rounded-lg px-2.5 py-2 text-xs text-white font-semibold focus:outline-none focus:border-emerald-500"></select>
-              <select id="favTeamSelect" class="col-span-2 bg-[#101520] border border-[#28334a] rounded-lg px-2.5 py-2 text-xs text-white font-semibold focus:outline-none focus:border-emerald-500"></select>
-            </div>
-            <button onclick="addSelectedFavoriteTeam()" class="w-full py-2 px-4 rounded-lg bg-white hover:bg-slate-200 text-slate-950 text-xs font-bold transition">
-              Pin Team
-            </button>
-          </div>
-        </div>
-
-        <div class="pt-4 border-t border-[#1e2738] space-y-3">
-          <p class="text-xs font-bold text-slate-200">Live Feed Options</p>
-          <label class="flex items-center justify-between gap-3 cursor-pointer">
-            <span class="text-xs text-slate-300">Live Schedule Only (hide off-season spotlight fallback cards)</span>
-            <input id="strictLiveOnlyInput" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded" />
-          </label>
-        </div>
-
-        <div class="grid grid-cols-2 gap-3 pt-4 border-t border-[#1e2738]">
-          <div class="space-y-1.5">
-            <label class="text-xs font-semibold text-slate-300">1 Unit Size ($)</label>
-            <input id="unitSizeInput" type="number" min="1" step="5" value="100" class="w-full bg-[#101520] border border-[#28334a] rounded-lg px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-emerald-500" />
-          </div>
-          <div class="space-y-1.5">
-            <label class="text-xs font-semibold text-slate-300">Scoreboard View</label>
-            <select id="defaultDensitySelect" class="w-full bg-[#101520] border border-[#28334a] rounded-lg px-3 py-2 text-xs font-semibold text-white focus:outline-none focus:border-emerald-500">
-              <option value="full">Scores + Expert Matchup Edges</option>
-              <option value="compact">Clean Scores Only</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="pt-4 border-t border-[#1e2738] flex items-center justify-between gap-2">
-          <button onclick="clearApiCacheAndSync()" class="px-4 py-2 rounded-lg bg-[#101520] hover:bg-[#171f30] border border-[#28334a] text-xs font-semibold text-slate-300">
-            Clear Cache &amp; Resync
-          </button>
-          <button onclick="saveSettings()" class="px-5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold">
-            Save
-          </button>
-        </div>
-      </div>
+      <div id="playerRefBody" class="flex-1 overflow-y-auto p-5 space-y-5"></div>
     </div>
   </div>
 
@@ -606,6 +708,18 @@
           <button type="submit" class="flex-1 py-2 px-4 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold">Save Play</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- ==================== COMPACT WATCH STREAM POPUP ==================== -->
+  <div id="watchStreamModal" class="fixed inset-0 z-50 hidden">
+    <div onclick="closeWatchModal()" class="fixed inset-0 bg-black/80 backdrop-blur-sm"></div>
+    <div class="fixed inset-x-0 bottom-0 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 w-full sm:max-w-md bg-[#101520] border border-[#28334a] rounded-t-2xl sm:rounded-xl shadow-2xl overflow-hidden">
+      <div class="px-5 py-3.5 bg-[#151c2b] border-b border-[#28334a] flex items-center justify-between">
+        <h3 class="text-xs font-bold text-white">Watch Live Stream</h3>
+        <button type="button" onclick="closeWatchModal()" class="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-[#1f293f] transition" aria-label="Close Watch Popup">✕</button>
+      </div>
+      <div id="watchModalBody" class="p-5 space-y-4"></div>
     </div>
   </div>
 

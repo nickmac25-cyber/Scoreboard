@@ -202,6 +202,28 @@ const DEFAULT_FAVORITES = [
 
 const POWER_CONFERENCES = ['SEC', 'Big Ten', 'Big 12', 'ACC', 'Big East', 'Pac-12', 'Notre Dame'];
 
+const PROVIDER_CATALOG = [
+  { id: 'directv', name: 'DirecTV', shortName: 'DirecTV', category: 'cable', url: 'https://stream.directv.com/', supportsLinearTv: true, exclusiveKeywords: [] },
+  { id: 'youtube_tv', name: 'YouTube TV', shortName: 'YouTube TV', category: 'cable', url: 'https://tv.youtube.com/', supportsLinearTv: true, exclusiveKeywords: [] },
+  { id: 'hulu_live', name: 'Hulu + Live TV', shortName: 'Hulu Live', category: 'cable', url: 'https://www.hulu.com/live-tv', supportsLinearTv: true, exclusiveKeywords: [] },
+  { id: 'fubo', name: 'Fubo', shortName: 'Fubo', category: 'cable', url: 'https://www.fubo.tv/', supportsLinearTv: true, exclusiveKeywords: [] },
+  { id: 'sling', name: 'Sling TV', shortName: 'Sling', category: 'cable', url: 'https://watch.sling.com/', supportsLinearTv: true, exclusiveKeywords: [] },
+  { id: 'xfinity', name: 'Xfinity Stream', shortName: 'Xfinity', category: 'cable', url: 'https://www.xfinity.com/stream/', supportsLinearTv: true, exclusiveKeywords: [] },
+  { id: 'spectrum', name: 'Spectrum TV', shortName: 'Spectrum', category: 'cable', url: 'https://watch.spectrum.net/', supportsLinearTv: true, exclusiveKeywords: [] },
+  { id: 'sunday_ticket', name: 'NFL Sunday Ticket', shortName: 'Sunday Ticket', category: 'streaming', url: 'https://tv.youtube.com/', supportsLinearTv: false, exclusiveKeywords: ['sunday ticket'] },
+  { id: 'espn_plus', name: 'ESPN+', shortName: 'ESPN+', category: 'streaming', url: 'https://www.espn.com/watch/', supportsLinearTv: false, exclusiveKeywords: ['espn+', 'espn plus'] },
+  { id: 'prime_video', name: 'Prime Video', shortName: 'Prime Video', category: 'streaming', url: 'https://www.amazon.com/gp/video/storefront?contentType=sports', supportsLinearTv: false, exclusiveKeywords: ['prime video', 'amazon prime'] },
+  { id: 'peacock', name: 'Peacock', shortName: 'Peacock', category: 'streaming', url: 'https://www.peacocktv.com/watch/sports', supportsLinearTv: false, exclusiveKeywords: ['peacock'] },
+  { id: 'paramount_plus', name: 'Paramount+', shortName: 'Paramount+', category: 'streaming', url: 'https://www.paramountplus.com/shows/sports/', supportsLinearTv: false, exclusiveKeywords: ['paramount+'] },
+  { id: 'max', name: 'Max', shortName: 'Max', category: 'streaming', url: 'https://www.max.com/sports', supportsLinearTv: false, exclusiveKeywords: ['max', 'b/r sports'] },
+];
+
+const DEFAULT_STREAMING_PREFS = {
+  primaryCableProvider: 'directv',
+  enabledProviders: ['directv', 'sunday_ticket', 'espn_plus'],
+  customProviders: [],
+};
+
 function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -280,12 +302,11 @@ function getWeatherLabel(weather, isIndoor = false) {
 let appState = {
   activeMainView: 'scoreboard',
   sportFilter: 'ALL',
+  statsSport: 'MLB',
   edgesSportFilter: 'ALL',
   standingsSport: 'NFL',
   newsSportFilter: 'ALL',
   dateFilter: 'today',
-  recOnly: false,
-  top25Only: false,
   betFilter: 'ALL',
   activeGameCenterId: null,
   activeGameCenterTab: 'gamecast',
@@ -299,15 +320,39 @@ let appState = {
   activeUserId: null,
   editingUserId: null,
   pendingImportedProfiles: null,
+  confirmingClearHistory: false,
   draggedSportIdx: null,
   prefs: {
     sportOrder: [...LEAGUES],
+    hiddenSports: [],
     favorites: [...DEFAULT_FAVORITES],
     strictLiveOnly: false,
     unitSize: 100,
     density: 'full',
+    streamingPrefs: {
+      primaryCableProvider: DEFAULT_STREAMING_PREFS.primaryCableProvider,
+      enabledProviders: [...DEFAULT_STREAMING_PREFS.enabledProviders],
+      customProviders: [],
+    },
   },
   bets: [],
+  statsState: {
+    subView: 'team',
+    mlbGroup: 'hitting',
+    season: new Date().getFullYear(),
+    selectedTeamId: '',
+    searchQuery: '',
+    sortBy: {},
+    mlbTeams: null,
+    mlbTeamStats: {},
+    mlbLeaders: {},
+    mlbRosters: {},
+    espnLeaders: {},
+    espnRosters: {},
+    espnTeamStats: {},
+    playerModal: null,
+    loadingKey: null,
+  },
   sportChartInstance: null,
   momentumChartInstance: null,
   isInitialLoading: true,
@@ -330,8 +375,29 @@ function sanitizeSportOrder(order) {
   return valid;
 }
 
+function sanitizeHiddenSports(hidden) {
+  if (!Array.isArray(hidden)) return [];
+  const valid = [];
+  for (const s of hidden) {
+    const upper = String(s || '').toUpperCase();
+    if (LEAGUES.includes(upper) && !valid.includes(upper)) {
+      valid.push(upper);
+    }
+  }
+  return valid;
+}
+
+function isSportHidden(sport) {
+  const upper = String(sport || '').toUpperCase();
+  return Array.isArray(appState.prefs?.hiddenSports) && appState.prefs.hiddenSports.includes(upper);
+}
+
 function getOrderedSports() {
   return sanitizeSportOrder(appState.prefs?.sportOrder);
+}
+
+function getVisibleSports() {
+  return getOrderedSports().filter(s => !isSportHidden(s));
 }
 
 function getActiveUser() {
@@ -346,6 +412,163 @@ function buildDefaultDemoBets() {
   ];
 }
 
+function sanitizeProviderUrl(rawUrl) {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    // Never allow embedded user:password credentials in saved provider URLs
+    if (parsed.username || parsed.password) return '';
+    return parsed.href;
+  } catch (_e) {
+    return '';
+  }
+}
+
+function sanitizeStreamingPrefs(raw) {
+  const customProviders = [];
+  if (Array.isArray(raw?.customProviders)) {
+    const seenIds = new Set(PROVIDER_CATALOG.map(p => p.id));
+    for (let i = 0; i < raw.customProviders.length; i++) {
+      const cp = raw.customProviders[i];
+      if (!cp || typeof cp !== 'object') continue;
+      const name = String(cp.name || '').trim().slice(0, 28);
+      const url = sanitizeProviderUrl(cp.url);
+      if (!name || !url) continue;
+      let id = String(cp.id || `custom-${i}`).replace(/[^a-zA-Z0-9_-]/g, '') || `custom-${i}`;
+      if (seenIds.has(id)) id = `${id}-${i}`;
+      seenIds.add(id);
+      customProviders.push({ id, name, shortName: name, category: 'custom', url, supportsLinearTv: true, exclusiveKeywords: [] });
+    }
+  }
+
+  const allValidIds = new Set([...PROVIDER_CATALOG.map(p => p.id), ...customProviders.map(c => c.id)]);
+  const enabledProviders = Array.isArray(raw?.enabledProviders)
+    ? Array.from(new Set(raw.enabledProviders.filter(id => allValidIds.has(id))))
+    : [...DEFAULT_STREAMING_PREFS.enabledProviders];
+
+  const primaryCandidate = String(raw?.primaryCableProvider || '');
+  const primaryCableProvider = allValidIds.has(primaryCandidate)
+    ? primaryCandidate
+    : DEFAULT_STREAMING_PREFS.primaryCableProvider;
+
+  if (allValidIds.has(primaryCableProvider) && !enabledProviders.includes(primaryCableProvider) && raw?.primaryCableProvider === undefined) {
+    enabledProviders.unshift(primaryCableProvider);
+  }
+
+  return {
+    primaryCableProvider,
+    enabledProviders,
+    customProviders,
+  };
+}
+
+function getAllProviders(streamingPrefs = appState.prefs?.streamingPrefs) {
+  const sp = sanitizeStreamingPrefs(streamingPrefs);
+  return [...PROVIDER_CATALOG, ...sp.customProviders];
+}
+
+function resolveWatchStreams(game, streamingPrefs = appState.prefs?.streamingPrefs) {
+  const sp = sanitizeStreamingPrefs(streamingPrefs);
+  const allProviders = getAllProviders(sp);
+  const byId = new Map(allProviders.map(p => [p.id, p]));
+  const enabledSet = new Set(sp.enabledProviders);
+
+  const broadcastStr = String(game?.broadcast || 'TBD');
+  const tokens = broadcastStr
+    .split(/·|,|\/|\|/)
+    .map(t => t.trim())
+    .filter(Boolean);
+  const lowerFull = broadcastStr.toLowerCase();
+
+  const isLinearChannel = (tok) => {
+    const t = tok.toLowerCase();
+    if (!t || t === 'tbd') return false;
+    if (t.includes('espn+') || t.includes('espn plus') || t.includes('prime video') || t.includes('peacock') || t.includes('paramount+')) return false;
+    if (t === 'local tv' || t === 'local') return true;
+    const linearPatterns = [
+      'espn', 'abc', 'fox', 'cbs', 'nbc', 'tnt', 'tbs', 'trutv', 'fs1', 'fs2',
+      'nfl network', 'nfln', 'nba tv', 'nbatv', 'nhl network', 'nhln', 'mlb network', 'mlbn',
+      'btn', 'big ten', 'sec network', 'secn', 'acc network', 'accn', 'usa', 'cw', 'ion',
+      'msg', 'yes', 'sny', 'nesn', 'masn', 'bally', 'fanduel sports', 'marquee', 'altitude', 'space city', 'nbc sports', 'cbssn',
+    ];
+    return linearPatterns.some(pat => t === pat || t.startsWith(pat + ' ') || t.includes(pat));
+  };
+
+  const hasLinearBroadcast = tokens.some(isLinearChannel);
+  const matchedExclusives = [];
+  for (const p of allProviders) {
+    if (p.exclusiveKeywords && p.exclusiveKeywords.some(kw => lowerFull.includes(kw))) {
+      matchedExclusives.push(p);
+    }
+  }
+
+  const primaryCable = byId.get(sp.primaryCableProvider) || byId.get('directv') || PROVIDER_CATALOG[0];
+  const cableIsEnabled = enabledSet.has(primaryCable.id);
+
+  // Check if Sunday afternoon NFL game on FOX/CBS for Sunday Ticket option
+  let isSundayAfternoonNfl = false;
+  if (game?.sport === 'NFL' && (lowerFull.includes('fox') || lowerFull.includes('cbs'))) {
+    const startDt = game.startTime ? new Date(game.startTime) : null;
+    if (!startDt || startDt.getDay() === 0) {
+      isSundayAfternoonNfl = true;
+    }
+  }
+
+  let primary = null;
+  const alternates = [];
+  const pushAlt = (prov, note = '') => {
+    if (!prov || (primary && prov.id === primary.id)) return;
+    if (!alternates.some(a => a.id === prov.id)) {
+      alternates.push({ ...prov, note });
+    }
+  };
+
+  const enabledExclusives = matchedExclusives.filter(p => enabledSet.has(p.id));
+
+  if (matchedExclusives.length > 0 && !hasLinearBroadcast) {
+    // Streaming exclusive (e.g. ESPN+, Prime Video, Peacock)
+    primary = enabledExclusives[0] || matchedExclusives[0];
+    if (cableIsEnabled) {
+      pushAlt(primaryCable, 'Check cable guide / simulcast');
+    }
+  } else if (cableIsEnabled) {
+    primary = primaryCable;
+  } else if (isSundayAfternoonNfl && enabledSet.has('sunday_ticket')) {
+    primary = byId.get('sunday_ticket');
+  } else if (enabledExclusives.length > 0) {
+    primary = enabledExclusives[0];
+  } else {
+    const firstEnabled = allProviders.find(p => enabledSet.has(p.id));
+    primary = firstEnabled || primaryCable;
+  }
+
+  // Populate clean alternate options
+  for (const ex of enabledExclusives) {
+    pushAlt(ex, 'Streaming option');
+  }
+  if (isSundayAfternoonNfl && enabledSet.has('sunday_ticket')) {
+    pushAlt(byId.get('sunday_ticket'), 'Out-of-market Sunday games');
+  }
+  for (const cp of sp.customProviders) {
+    if (enabledSet.has(cp.id)) {
+      pushAlt(cp, 'Custom provider');
+    }
+  }
+  for (const p of allProviders) {
+    if (enabledSet.has(p.id) && p.supportsLinearTv && hasLinearBroadcast) {
+      pushAlt(p, 'Live TV channel');
+    }
+  }
+
+  return {
+    primary,
+    alternates: alternates.slice(0, 4),
+    broadcastLabel: broadcastStr,
+  };
+}
+
 function normalizeUserProfile(rawUser, idx = 0) {
   const prefs = rawUser?.prefs || {};
   return {
@@ -353,10 +576,12 @@ function normalizeUserProfile(rawUser, idx = 0) {
     name: String(rawUser?.name || `User ${idx + 1}`).trim().slice(0, 28) || `User ${idx + 1}`,
     prefs: {
       sportOrder: sanitizeSportOrder(prefs.sportOrder),
+      hiddenSports: sanitizeHiddenSports(prefs.hiddenSports),
       favorites: Array.isArray(prefs.favorites) ? prefs.favorites.map(f => ({ ...f })) : [],
       strictLiveOnly: Boolean(prefs.strictLiveOnly),
       unitSize: Math.max(1, parseFloat(prefs.unitSize) || 100),
       density: prefs.density === 'compact' ? 'compact' : 'full',
+      streamingPrefs: sanitizeStreamingPrefs(prefs.streamingPrefs),
     },
     bets: Array.isArray(rawUser?.bets) ? rawUser.bets.map(b => ({ ...b })) : [],
   };
@@ -368,10 +593,12 @@ function syncActiveUserToAppState() {
   appState.activeUserId = user.id;
   appState.prefs = {
     sportOrder: sanitizeSportOrder(user.prefs.sportOrder),
+    hiddenSports: sanitizeHiddenSports(user.prefs.hiddenSports),
     favorites: Array.isArray(user.prefs.favorites) ? user.prefs.favorites.map(f => ({ ...f })) : [],
     strictLiveOnly: Boolean(user.prefs.strictLiveOnly),
     unitSize: Math.max(1, parseFloat(user.prefs.unitSize) || 100),
     density: user.prefs.density === 'compact' ? 'compact' : 'full',
+    streamingPrefs: sanitizeStreamingPrefs(user.prefs.streamingPrefs),
   };
   appState.bets = Array.isArray(user.bets) ? user.bets.map(b => ({ ...b })) : [];
 }
@@ -390,14 +617,33 @@ function persistActiveUserProfile() {
   if (user) {
     user.prefs = {
       sportOrder: sanitizeSportOrder(appState.prefs.sportOrder),
+      hiddenSports: sanitizeHiddenSports(appState.prefs.hiddenSports),
       favorites: Array.isArray(appState.prefs.favorites) ? appState.prefs.favorites.map(f => ({ ...f })) : [],
       strictLiveOnly: Boolean(appState.prefs.strictLiveOnly),
       unitSize: Math.max(1, parseFloat(appState.prefs.unitSize) || 100),
       density: appState.prefs.density === 'compact' ? 'compact' : 'full',
+      streamingPrefs: sanitizeStreamingPrefs(appState.prefs.streamingPrefs),
     };
     user.bets = Array.isArray(appState.bets) ? appState.bets.map(b => ({ ...b })) : [];
   }
   saveProfilesToStorage();
+}
+
+function syncActiveLeagueSelectionsToVisible() {
+  const visible = getVisibleSports();
+  if (!visible.includes(appState.standingsSport)) {
+    appState.standingsSport = visible[0] || 'NFL';
+  }
+  if (!visible.includes(appState.statsSport)) {
+    appState.statsSport = visible.includes('MLB') ? 'MLB' : (visible[0] || 'NFL');
+    appState.statsState.selectedTeamId = '';
+  }
+  if (!['ALL', 'MY_TEAMS', 'LIVE'].includes(appState.sportFilter) && !visible.includes(appState.sportFilter)) {
+    appState.sportFilter = 'ALL';
+  }
+  if (!['ALL', 'MY_TEAMS'].includes(appState.newsSportFilter) && !visible.includes(appState.newsSportFilter)) {
+    appState.newsSportFilter = 'ALL';
+  }
 }
 
 function loadProfiles() {
@@ -438,10 +684,12 @@ function loadProfiles() {
         name: 'User 1',
         prefs: {
           sportOrder: sanitizeSportOrder(legacyPrefs.sportOrder),
+          hiddenSports: sanitizeHiddenSports(legacyPrefs.hiddenSports),
           favorites: initialFavorites,
           strictLiveOnly: Boolean(legacyPrefs.strictLiveOnly),
           unitSize: legacyPrefs.unitSize || 100,
           density: legacyPrefs.density || 'full',
+          streamingPrefs: sanitizeStreamingPrefs(legacyPrefs.streamingPrefs),
         },
         bets: initialBets,
       }, 0),
@@ -456,7 +704,7 @@ function loadProfiles() {
   const matched = users.find(u => u.id === storedActiveId) || users[0];
   appState.activeUserId = matched.id;
   syncActiveUserToAppState();
-  appState.standingsSport = getOrderedSports()[0] || 'NFL';
+  syncActiveLeagueSelectionsToVisible();
   saveProfilesToStorage();
 }
 
@@ -1967,6 +2215,7 @@ function isFavoriteGame(game) {
 function getPinnedFavoriteMatchups() {
   const matchups = [];
   for (const fav of appState.prefs.favorites) {
+    if (isSportHidden(fav.sport)) continue;
     const teamGames = appState.games.filter(
       g => g.sport === fav.sport && (teamAbbrMatches(g.away.abbr, fav.abbr) || teamAbbrMatches(g.home.abbr, fav.abbr))
     );
@@ -1984,10 +2233,11 @@ function renderAll() {
   renderLiveTicker();
   renderDateStrip();
   renderScoreboard();
+  if (appState.activeMainView === 'stats') renderStatsView();
   if (appState.activeMainView === 'edges') renderEdgesView();
   if (appState.activeMainView === 'standings') renderStandingsView();
   if (appState.activeMainView === 'news') renderNewsView();
-  if (appState.activeMainView === 'record') renderRecordView();
+  if (appState.activeMainView === 'settings') renderSettingsView();
 }
 
 function renderLiveTicker() {
@@ -1995,7 +2245,7 @@ function renderLiveTicker() {
   const itemsEl = document.getElementById('liveTickerItems');
   if (!bar || !itemsEl) return;
 
-  const liveGames = appState.games.filter(g => g.state === 'in');
+  const liveGames = appState.games.filter(g => g.state === 'in' && !isSportHidden(g.sport));
   if (liveGames.length === 0) {
     bar.classList.add('hidden');
     return;
@@ -2019,7 +2269,8 @@ function renderDateStrip() {
   const yestIso = formatLocalIsoOffset(-1);
   const tmrwIso = formatLocalIsoOffset(1);
 
-  const sportFiltered = appState.games.filter(g => {
+  const visibleGames = appState.games.filter(g => !isSportHidden(g.sport));
+  const sportFiltered = visibleGames.filter(g => {
     if (appState.sportFilter === 'MY_TEAMS') return isFavoriteGame(g);
     if (appState.sportFilter === 'LIVE') return g.state === 'in';
     if (appState.sportFilter !== 'ALL') return g.sport === appState.sportFilter;
@@ -2083,10 +2334,6 @@ function renderDateStrip() {
 }
 
 function renderScoreboard() {
-  const isCompact = appState.prefs.density === 'compact';
-  const densityText = document.getElementById('densityBtnText');
-  if (densityText) densityText.textContent = isCompact ? 'Edges: Off' : 'Edges: On';
-
   const loadingEl = document.getElementById('scoreboardLoadingState');
   if (loadingEl) {
     if (appState.isInitialLoading) {
@@ -2114,7 +2361,23 @@ function renderScoreboard() {
     favSpotlightSection.classList.add('hidden');
   }
 
-  let filtered = [...appState.games];
+  const visibleSports = getVisibleSports();
+  const container = document.getElementById('leagueSectionsContainer');
+  const emptyEl = document.getElementById('emptySlateState');
+
+  if (visibleSports.length === 0) {
+    container.innerHTML = `
+      <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-10 text-center space-y-3">
+        <h3 class="text-base font-bold text-white">All Sports Are Currently Hidden</h3>
+        <p class="text-xs text-slate-400 max-w-md mx-auto">Turn sports back on in Settings to display live scores here. All leagues remain visible in Matchup Edges.</p>
+        <button type="button" onclick="switchMainView('settings', 'order')" class="px-4 py-2 rounded-lg bg-white text-slate-950 text-xs font-bold hover:bg-slate-200 transition">Open Settings</button>
+      </div>
+    `;
+    if (emptyEl) emptyEl.classList.add('hidden');
+    return;
+  }
+
+  let filtered = appState.games.filter(g => !isSportHidden(g.sport));
 
   if (appState.sportFilter === 'MY_TEAMS') {
     filtered = filtered.filter(isFavoriteGame);
@@ -2133,16 +2396,6 @@ function renderScoreboard() {
     filtered = filtered.filter(g => getGameLocalIsoDate(g) === targetIso);
   }
 
-  if (appState.recOnly) {
-    filtered = filtered.filter(g => g.model?.isRecommendedPlay);
-  }
-  if (appState.top25Only) {
-    filtered = filtered.filter(g => g.away.rank !== null || g.home.rank !== null);
-  }
-
-  const container = document.getElementById('leagueSectionsContainer');
-  const emptyEl = document.getElementById('emptySlateState');
-
   if (filtered.length === 0) {
     container.innerHTML = '';
     emptyEl.classList.remove('hidden');
@@ -2150,8 +2403,7 @@ function renderScoreboard() {
   }
   emptyEl.classList.add('hidden');
 
-  const orderedSports = getOrderedSports();
-  const sectionsHtml = orderedSports.map(sport => {
+  const sectionsHtml = visibleSports.map(sport => {
     const leagueGames = filtered.filter(g => g.sport === sport);
     if (leagueGames.length === 0) return '';
     const meta = LEAGUE_META[sport];
@@ -2232,6 +2484,8 @@ function renderGameCard(game, isSpotlight = false) {
     game.broadcast.split('·')[0].trim(),
   ].filter(Boolean);
 
+  const watchResolved = resolveWatchStreams(game);
+
   return `
     <div onclick="openGameCenter('${game.id}')" class="cursor-pointer score-card border ${borderClass} rounded-xl overflow-hidden flex flex-col justify-between">
       <!-- Top Status & Metadata Line (Zero-Pill) -->
@@ -2284,7 +2538,11 @@ function renderGameCard(game, isSpotlight = false) {
       <!-- Situation / Leader Footer -->
       <div class="px-4 py-2 border-t border-[#182030] flex items-center justify-between gap-2 text-xs">
         ${footerNote}
-        <span class="text-[11px] font-semibold text-slate-400 shrink-0">Gamecast ›</span>
+        <div class="flex items-center gap-2 shrink-0 whitespace-nowrap">
+          <button type="button" onclick="event.stopPropagation(); openWatchModal('${game.id}')" class="text-[11px] font-bold text-emerald-400 hover:text-emerald-300 transition whitespace-nowrap shrink-0">Watch · ${escapeHtml(watchResolved.primary.shortName)}</button>
+          <span class="text-slate-600">·</span>
+          <span class="text-[11px] font-semibold text-slate-400 shrink-0">Gamecast ›</span>
+        </div>
       </div>
 
       ${expertEdgeFooter}
@@ -2333,6 +2591,7 @@ function renderEdgesView() {
   container.innerHTML = displayList.map(g => {
     const m = g.model;
     const strengthColor = m.bestStrength === 'Strong Edge' ? 'text-emerald-400' : m.bestStrength === 'Solid Lean' ? 'text-amber-300' : 'text-slate-300';
+    const watchResolved = resolveWatchStreams(g);
     return `
       <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden flex flex-col justify-between">
         <div class="p-4 sm:p-5 space-y-4">
@@ -2371,10 +2630,16 @@ function renderEdgesView() {
         </div>
 
         <div class="px-4 sm:px-5 py-3 bg-[#0c1018] border-t border-[#182030] flex items-center justify-between gap-3">
-          <button onclick="openGameCenter('${g.id}'); switchGameCenterTab('expert');" class="text-xs font-semibold text-slate-300 hover:text-white transition">
-            Full Matchup Breakdown ›
-          </button>
-          <button onclick="openLogPlayModal('${g.sport}', '${escapeAttr(g.away.abbr + ' @ ' + g.home.abbr)}', '${m.bestMarket}', '${escapeAttr(m.bestPick)}', 'ESPN BET', -110, '${escapeAttr(m.bestHeadline)}')" class="px-3.5 py-1.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition whitespace-nowrap">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <button type="button" onclick="openWatchModal('${g.id}')" class="text-xs font-bold text-emerald-400 hover:text-emerald-300 transition whitespace-nowrap shrink-0">
+              Watch · ${escapeHtml(watchResolved.primary.shortName)}
+            </button>
+            <span class="text-slate-600">·</span>
+            <button onclick="openGameCenter('${g.id}'); switchGameCenterTab('expert');" class="text-xs font-semibold text-slate-300 hover:text-white transition truncate">
+              Full Matchup Breakdown ›
+            </button>
+          </div>
+          <button onclick="openLogPlayModal('${g.sport}', '${escapeAttr(g.away.abbr + ' @ ' + g.home.abbr)}', '${m.bestMarket}', '${escapeAttr(m.bestPick)}', 'ESPN BET', -110, '${escapeAttr(m.bestHeadline)}')" class="px-3.5 py-1.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition whitespace-nowrap shrink-0">
             Log Play
           </button>
         </div>
@@ -2400,7 +2665,19 @@ function setStandingsSport(sport) {
 function renderStandingsView() {
   const container = document.getElementById('standingsContainer');
   if (!container) return;
-  const sport = appState.standingsSport;
+  const visible = getVisibleSports();
+  if (visible.length === 0) {
+    container.innerHTML = `
+      <div class="col-span-full bg-[#101520] border border-[#1e2738] rounded-xl p-10 text-center space-y-3">
+        <p class="text-sm font-bold text-white">All Sports Are Currently Hidden</p>
+        <p class="text-xs text-slate-400">Unhide leagues in Settings to view standings tables.</p>
+        <button type="button" onclick="switchMainView('settings', 'order')" class="px-4 py-2 rounded-lg bg-white text-slate-950 text-xs font-bold hover:bg-slate-200 transition">Open Settings</button>
+      </div>
+    `;
+    return;
+  }
+  const sport = visible.includes(appState.standingsSport) ? appState.standingsSport : visible[0];
+  appState.standingsSport = sport;
   const divisions = appState.standingsTables[sport] || [];
 
   if (divisions.length === 0) {
@@ -2594,10 +2871,15 @@ function openGameCenter(gameId) {
 
 function renderGameCenterHero(game) {
   const m = game.model;
+  const watchResolved = resolveWatchStreams(game);
   document.getElementById('gcHeaderTitle').innerHTML = `
     <p class="text-xs text-slate-400 truncate">${escapeHtml(game.sport)} · ${escapeHtml(game.venue)}</p>
     <h3 class="text-base sm:text-lg font-bold text-white truncate mt-0.5">${escapeHtml(game.away.name)} @ ${escapeHtml(game.home.name)}</h3>
-    <p class="text-xs text-slate-400 mt-0.5 truncate">${escapeHtml(game.broadcast)} · ${escapeHtml(getWeatherLabel(game.weather, game.isIndoor))}</p>
+    <div class="flex items-center gap-2 mt-0.5 text-xs text-slate-400">
+      <span class="truncate">${escapeHtml(game.broadcast)} · ${escapeHtml(getWeatherLabel(game.weather, game.isIndoor))}</span>
+      <span class="text-slate-600">·</span>
+      <button type="button" onclick="openWatchModal('${game.id}')" class="font-bold text-emerald-400 hover:text-emerald-300 transition whitespace-nowrap shrink-0">Watch · ${escapeHtml(watchResolved.primary.shortName)}</button>
+    </div>
   `;
 
   document.getElementById('gcHeroScoreboard').innerHTML = `
@@ -3155,12 +3437,14 @@ function renderUniversalSearchResults(query) {
   const q = String(query || '').trim().toLowerCase();
 
   const matchingGames = appState.games.filter(g => {
+    if (isSportHidden(g.sport)) return false;
     if (!q) return true;
     const hay = `${g.sport} ${g.away.name} ${g.away.abbr} ${g.home.name} ${g.home.abbr} ${g.broadcast} ${g.venue} ${(g.leaders || []).map(l => l.player).join(' ')}`.toLowerCase();
     return hay.includes(q);
   }).slice(0, 6);
 
   const matchingNews = appState.newsArticles.filter(a => {
+    if (isSportHidden(a.sport)) return false;
     if (!q) return false;
     return `${a.sport} ${a.headline} ${a.description}`.toLowerCase().includes(q);
   }).slice(0, 4);
@@ -3207,33 +3491,39 @@ document.addEventListener('keydown', (e) => {
     openSearchModal();
   } else if (e.key === 'Escape') {
     closeSearchModal();
+    closeWatchModal();
     closeGameCenter();
     closeTeamHub();
-    closeSettingsDrawer();
+    closePlayerReference();
     closeLogPlayModal();
   }
 });
 
-function switchMainView(viewName) {
-  appState.activeMainView = viewName;
+function switchMainView(viewName, focusSection = null) {
+  const normalizedView = viewName === 'record' ? 'settings' : viewName;
+  const resolvedFocus = focusSection || (viewName === 'record' ? 'record' : null);
+  appState.activeMainView = normalizedView;
+
   const views = {
     scoreboard: document.getElementById('scoreboardView'),
+    stats: document.getElementById('statsView'),
     edges: document.getElementById('edgesView'),
     standings: document.getElementById('standingsView'),
     news: document.getElementById('newsView'),
-    record: document.getElementById('recordView'),
+    settings: document.getElementById('settingsView'),
   };
   const btns = {
     scoreboard: document.getElementById('navScoreboardBtn'),
+    stats: document.getElementById('navStatsBtn'),
     edges: document.getElementById('navEdgesBtn'),
     standings: document.getElementById('navStandingsBtn'),
     news: document.getElementById('navNewsBtn'),
-    record: document.getElementById('navRecordBtn'),
+    settings: document.getElementById('navSettingsBtn'),
   };
 
   Object.keys(views).forEach(k => {
     if (!views[k] || !btns[k]) return;
-    if (k === viewName) {
+    if (k === normalizedView) {
       views[k].classList.remove('hidden');
       btns[k].classList.add('border-rose-500', 'text-white', 'font-bold');
       btns[k].classList.remove('border-transparent', 'text-slate-400', 'font-semibold');
@@ -3244,13 +3534,30 @@ function switchMainView(viewName) {
     }
   });
 
-  if (viewName === 'edges') renderEdgesView();
-  if (viewName === 'standings') renderStandingsView();
-  if (viewName === 'news') renderNewsView();
-  if (viewName === 'record') renderRecordView();
+  if (normalizedView === 'stats') renderStatsView();
+  if (normalizedView === 'edges') renderEdgesView();
+  if (normalizedView === 'standings') renderStandingsView();
+  if (normalizedView === 'news') renderNewsView();
+  if (normalizedView === 'settings') {
+    renderSettingsView();
+    if (resolvedFocus) {
+      const sectionIds = {
+        order: 'settingsSportOrderSection',
+        favorites: 'settingsFavoritesSection',
+        users: 'settingsUsersSection',
+        streaming: 'settingsStreamingSection',
+        record: 'settingsRecordSection',
+        display: 'settingsDisplaySection',
+      };
+      const targetEl = document.getElementById(sectionIds[resolvedFocus] || '');
+      if (targetEl) {
+        setTimeout(() => targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' }), 40);
+      }
+    }
+  }
 
   document.querySelectorAll('.mob-nav-btn').forEach(btn => {
-    if (btn.id === `mobTab-${viewName}`) {
+    if (btn.id === `mobTab-${normalizedView}`) {
       btn.className = 'mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-white font-bold';
     } else {
       btn.className = 'mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-slate-400 font-semibold';
@@ -3274,12 +3581,12 @@ function renderNewsView() {
   const grid = document.getElementById('newsFeedGrid');
   if (!grid || !heroSlot) return;
 
-  let items = [...appState.newsArticles];
+  let items = appState.newsArticles.filter(a => !isSportHidden(a.sport));
   if (appState.newsSportFilter === 'MY_TEAMS') {
     items = items.filter(a => {
       const text = `${a.headline} ${a.description}`.toLowerCase();
       return appState.prefs.favorites.some(f =>
-        f.sport === a.sport && (text.includes(f.name.toLowerCase()) || text.includes(f.name.split(' ').pop().toLowerCase()))
+        !isSportHidden(f.sport) && f.sport === a.sport && (text.includes(f.name.toLowerCase()) || text.includes(f.name.split(' ').pop().toLowerCase()))
       );
     });
   } else if (appState.newsSportFilter !== 'ALL') {
@@ -3288,7 +3595,7 @@ function renderNewsView() {
 
   if (items.length === 0) {
     heroSlot.innerHTML = '';
-    grid.innerHTML = `<div class="col-span-full bg-[#101520] border border-[#1e2738] rounded-xl p-10 text-center text-xs text-slate-400">No headlines match this filter right now. Switch to All Wire to view all stories.</div>`;
+    grid.innerHTML = `<div class="col-span-full bg-[#101520] border border-[#1e2738] rounded-xl p-10 text-center text-xs text-slate-400">No headlines match this filter right now. Switch to All Wire or adjust hidden leagues in Settings.</div>`;
     return;
   }
 
@@ -3383,43 +3690,21 @@ async function jumpToCalendarDate(isoDate) {
   renderScoreboard();
 }
 
-function toggleFilterFlag(flagName) {
-  appState[flagName] = !appState[flagName];
-  const map = { recOnly: 'toggleRecOnly', top25Only: 'toggleTop25' };
-  const btn = document.getElementById(map[flagName]);
-  if (btn) {
-    btn.className = appState[flagName]
-      ? 'min-h-[36px] px-3 py-1.5 rounded-md text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 transition whitespace-nowrap shrink-0'
-      : 'min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white transition whitespace-nowrap shrink-0';
-  }
-  renderScoreboard();
-}
-
 function resetFilters() {
   appState.sportFilter = 'ALL';
   appState.dateFilter = 'all';
-  appState.recOnly = false;
-  appState.top25Only = false;
   setSportFilter('ALL');
-  ['toggleRecOnly', 'toggleTop25'].forEach(id => {
-    const b = document.getElementById(id);
-    if (b) b.className = 'min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white transition whitespace-nowrap shrink-0';
-  });
   renderDateStrip();
   renderScoreboard();
-}
-
-function toggleDensityMode() {
-  appState.prefs.density = appState.prefs.density === 'compact' ? 'full' : 'compact';
-  persistPrefs();
-  renderScoreboard();
-  showToast(appState.prefs.density === 'compact' ? 'Clean Scoreboard View' : 'Expert Edges Shown');
 }
 
 function renderScoreboardSportTabs() {
   const el = document.getElementById('scoreboardSportTabs');
   if (!el) return;
-  const sports = getOrderedSports();
+  const sports = getVisibleSports();
+  if (!['ALL', 'MY_TEAMS', 'LIVE'].includes(appState.sportFilter) && !sports.includes(appState.sportFilter)) {
+    appState.sportFilter = 'ALL';
+  }
   const items = [
     { key: 'ALL', label: 'All' },
     { key: 'MY_TEAMS', label: 'My Teams' },
@@ -3435,9 +3720,31 @@ function renderScoreboardSportTabs() {
   }).join('');
 }
 
+function renderStatsSportTabs() {
+  const el = document.getElementById('statsSportTabs');
+  if (!el) return;
+  const sports = getVisibleSports();
+  if (sports.length === 0) {
+    el.innerHTML = '';
+    return;
+  }
+  if (!sports.includes(appState.statsSport)) {
+    appState.statsSport = sports.includes('MLB') ? 'MLB' : sports[0];
+    appState.statsState.selectedTeamId = '';
+  }
+  el.innerHTML = sports.map(s => {
+    const active = appState.statsSport === s;
+    const cls = active
+      ? 'stats-sport-btn min-h-[36px] px-3.5 py-1.5 rounded-md text-xs font-bold bg-white text-slate-950 transition whitespace-nowrap shrink-0'
+      : 'stats-sport-btn min-h-[36px] px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white transition whitespace-nowrap shrink-0';
+    return `<button data-statssport="${s}" onclick="setStatsSport('${s}')" class="${cls}">${s}</button>`;
+  }).join('');
+}
+
 function renderEdgesSportTabs() {
   const el = document.getElementById('edgesSportTabs');
   if (!el) return;
+  // Matchup Edges always displays all ordered sports regardless of hiddenSports
   const sports = getOrderedSports();
   const items = [{ key: 'ALL', label: 'All Leagues' }, ...sports.map(s => ({ key: s, label: s }))];
   el.innerHTML = items.map(it => {
@@ -3452,7 +3759,11 @@ function renderEdgesSportTabs() {
 function renderStandingsSportTabs() {
   const el = document.getElementById('standingsSportTabs');
   if (!el) return;
-  const sports = getOrderedSports();
+  const sports = getVisibleSports();
+  if (sports.length === 0) {
+    el.innerHTML = '';
+    return;
+  }
   if (!sports.includes(appState.standingsSport)) {
     appState.standingsSport = sports[0] || 'NFL';
   }
@@ -3468,7 +3779,10 @@ function renderStandingsSportTabs() {
 function renderNewsSportTabs() {
   const el = document.getElementById('newsSportTabs');
   if (!el) return;
-  const sports = getOrderedSports();
+  const sports = getVisibleSports();
+  if (!['ALL', 'MY_TEAMS'].includes(appState.newsSportFilter) && !sports.includes(appState.newsSportFilter)) {
+    appState.newsSportFilter = 'ALL';
+  }
   const items = [
     { key: 'ALL', label: 'All Wire' },
     { key: 'MY_TEAMS', label: 'My Teams' },
@@ -3485,24 +3799,32 @@ function renderNewsSportTabs() {
 
 function renderSportTabsAllViews() {
   renderScoreboardSportTabs();
+  renderStatsSportTabs();
   renderEdgesSportTabs();
   renderStandingsSportTabs();
   renderNewsSportTabs();
 }
 
 function populateSportSelects() {
-  const sports = getOrderedSports();
+  const visible = getVisibleSports();
+  const ordered = getOrderedSports();
   const favSportEl = document.getElementById('favSportSelect');
   if (favSportEl) {
-    const prev = favSportEl.value;
-    favSportEl.innerHTML = sports.map(s => `<option value="${s}">${s}</option>`).join('');
-    favSportEl.value = sports.includes(prev) ? prev : sports[0];
+    if (visible.length === 0) {
+      favSportEl.innerHTML = '<option value="">No visible sports</option>';
+      favSportEl.disabled = true;
+    } else {
+      favSportEl.disabled = false;
+      const prev = favSportEl.value;
+      favSportEl.innerHTML = visible.map(s => `<option value="${s}">${s}</option>`).join('');
+      favSportEl.value = visible.includes(prev) ? prev : visible[0];
+    }
   }
   const lpSportEl = document.getElementById('lpSport');
   if (lpSportEl) {
     const prev = lpSportEl.value;
-    lpSportEl.innerHTML = sports.map(s => `<option value="${s}">${s}</option>`).join('');
-    lpSportEl.value = sports.includes(prev) ? prev : sports[0];
+    lpSportEl.innerHTML = ordered.map(s => `<option value="${s}">${s}</option>`).join('');
+    lpSportEl.value = ordered.includes(prev) ? prev : ordered[0];
   }
 }
 
@@ -3521,7 +3843,7 @@ function handleHeaderUserSelect(val) {
   if (val === '__MANAGE_USERS__') {
     const sel = document.getElementById('headerUserSelect');
     if (sel && appState.activeUserId) sel.value = appState.activeUserId;
-    openSettingsDrawer('users');
+    switchMainView('settings', 'users');
     return;
   }
   switchUserProfile(val);
@@ -3537,8 +3859,9 @@ function switchUserProfile(userId) {
   persistActiveUserProfile();
   appState.activeUserId = target.id;
   appState.editingUserId = null;
+  appState.confirmingClearHistory = false;
   syncActiveUserToAppState();
-  appState.standingsSport = getOrderedSports()[0] || 'NFL';
+  syncActiveLeagueSelectionsToVisible();
   saveProfilesToStorage();
 
   renderHeaderUserSelect();
@@ -3548,15 +3871,8 @@ function switchUserProfile(userId) {
   populateTeamDropdown();
   rebuildGamesForActiveUser();
   renderAll();
-
-  const settingsModal = document.getElementById('settingsModal');
-  if (settingsModal && !settingsModal.classList.contains('hidden')) {
-    document.getElementById('strictLiveOnlyInput').checked = Boolean(appState.prefs.strictLiveOnly);
-    document.getElementById('unitSizeInput').value = appState.prefs.unitSize || 100;
-    document.getElementById('defaultDensitySelect').value = appState.prefs.density || 'full';
-    renderSettingsUsers();
-    renderSettingsSportOrder();
-    renderSettingsFavorites();
+  if (appState.activeMainView === 'settings') {
+    renderSettingsView();
   }
   showToast(`Switched to ${target.name}`);
 }
@@ -3573,10 +3889,12 @@ function createNewUserProfile() {
     name,
     prefs: {
       sportOrder: [...LEAGUES],
+      hiddenSports: [],
       favorites: [],
       strictLiveOnly: false,
       unitSize: 100,
       density: 'full',
+      streamingPrefs: sanitizeStreamingPrefs(DEFAULT_STREAMING_PREFS),
     },
     bets: [],
   }, appState.users.length);
@@ -3585,8 +3903,9 @@ function createNewUserProfile() {
   input.value = '';
   appState.activeUserId = newUser.id;
   appState.editingUserId = null;
+  appState.confirmingClearHistory = false;
   syncActiveUserToAppState();
-  appState.standingsSport = getOrderedSports()[0] || 'NFL';
+  syncActiveLeagueSelectionsToVisible();
   saveProfilesToStorage();
 
   renderHeaderUserSelect();
@@ -3596,12 +3915,7 @@ function createNewUserProfile() {
   populateTeamDropdown();
   rebuildGamesForActiveUser();
   renderAll();
-  renderSettingsUsers();
-  renderSettingsSportOrder();
-  renderSettingsFavorites();
-  document.getElementById('strictLiveOnlyInput').checked = false;
-  document.getElementById('unitSizeInput').value = 100;
-  document.getElementById('defaultDensitySelect').value = 'full';
+  renderSettingsView();
   showToast(`Created user: ${newUser.name}`);
 }
 
@@ -3634,7 +3948,7 @@ function saveRenameUserProfile(userId) {
   saveProfilesToStorage();
   renderHeaderUserSelect();
   renderSettingsUsers();
-  if (appState.activeMainView === 'record') renderRecordView();
+  if (appState.activeMainView === 'settings') renderRecordView();
   showToast(`Renamed to ${cleanName}`);
 }
 
@@ -3647,9 +3961,10 @@ function deleteUserProfile(userId) {
   if (appState.activeUserId === userId) {
     appState.activeUserId = appState.users[0].id;
     syncActiveUserToAppState();
-    appState.standingsSport = getOrderedSports()[0] || 'NFL';
+    syncActiveLeagueSelectionsToVisible();
   }
   appState.editingUserId = null;
+  appState.confirmingClearHistory = false;
   saveProfilesToStorage();
 
   renderHeaderUserSelect();
@@ -3659,9 +3974,7 @@ function deleteUserProfile(userId) {
   populateTeamDropdown();
   rebuildGamesForActiveUser();
   renderAll();
-  renderSettingsUsers();
-  renderSettingsSportOrder();
-  renderSettingsFavorites();
+  renderSettingsView();
   showToast(`Deleted user ${removed.name}`);
 }
 
@@ -3679,8 +3992,8 @@ function renderSettingsUsers() {
 
     if (isEditing) {
       return `
-        <div class="p-2.5 rounded-lg bg-[#101520] border border-emerald-500/50 flex items-center gap-2">
-          <input id="renameUserInput-${escapeHtml(u.id)}" type="text" maxlength="28" value="${escapeHtml(u.name)}" onkeydown="if(event.key==='Enter'){event.preventDefault();saveRenameUserProfile('${escapeAttr(u.id)}');}else if(event.key==='Escape'){cancelRenameUserProfile();}" class="flex-1 bg-[#090c12] border border-[#28334a] rounded-md px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500" />
+        <div class="p-2.5 rounded-lg bg-[#090c12] border border-emerald-500/50 flex items-center gap-2">
+          <input id="renameUserInput-${escapeHtml(u.id)}" type="text" maxlength="28" value="${escapeHtml(u.name)}" onkeydown="if(event.key==='Enter'){event.preventDefault();saveRenameUserProfile('${escapeAttr(u.id)}');}else if(event.key==='Escape'){cancelRenameUserProfile();}" class="flex-1 bg-[#101520] border border-[#28334a] rounded-md px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500" />
           <button onclick="saveRenameUserProfile('${escapeAttr(u.id)}')" class="px-2.5 py-1.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold shrink-0">Save</button>
           <button onclick="cancelRenameUserProfile()" class="px-2.5 py-1.5 rounded-md bg-[#171f30] text-slate-300 text-xs font-semibold shrink-0">Cancel</button>
         </div>
@@ -3688,7 +4001,7 @@ function renderSettingsUsers() {
     }
 
     return `
-      <div class="p-2.5 rounded-lg border flex items-center justify-between gap-2 transition ${isActive ? 'bg-[#141b29] border-emerald-500/50' : 'bg-[#101520] border-[#1e2738] hover:border-[#2d3b55]'}">
+      <div class="p-2.5 rounded-lg border flex items-center justify-between gap-2 transition ${isActive ? 'bg-[#141b29] border-emerald-500/50' : 'bg-[#090c12] border-[#1e2738] hover:border-[#2d3b55]'}">
         <button onclick="switchUserProfile('${escapeAttr(u.id)}')" class="flex-1 min-w-0 text-left">
           <div class="flex items-center gap-2">
             <span class="text-xs font-bold text-white truncate">${escapeHtml(u.name)}</span>
@@ -3712,6 +4025,7 @@ function renderSettingsSportOrder() {
   const sports = getOrderedSports();
   el.innerHTML = sports.map((sport, idx) => {
     const meta = LEAGUE_META[sport] || { title: sport, subtitle: '' };
+    const hidden = isSportHidden(sport);
     return `
       <div
         draggable="true"
@@ -3719,15 +4033,24 @@ function renderSettingsSportOrder() {
         ondragover="handleSportDragOver(event)"
         ondrop="handleSportDrop(${idx})"
         ondragend="handleSportDragEnd()"
-        class="sport-order-row px-3 py-2 rounded-lg bg-[#101520] border border-[#1e2738] hover:border-[#2d3b55] flex items-center justify-between gap-3 cursor-grab active:cursor-grabbing select-none transition"
+        class="sport-order-row px-3 py-2 rounded-lg border flex items-center justify-between gap-2.5 cursor-grab active:cursor-grabbing select-none transition ${
+          hidden ? 'bg-[#090c12] border-[#182030] opacity-75' : 'bg-[#090c12] border-[#1e2738] hover:border-[#2d3b55]'
+        }"
       >
         <div class="flex items-center gap-2.5 min-w-0">
           <span class="text-slate-500 font-mono text-xs leading-none" title="Drag to reorder">⋮⋮</span>
           <span class="w-4 text-[11px] font-mono text-slate-500 tabular-nums">${idx + 1}.</span>
-          <span class="text-xs font-bold text-white">${escapeHtml(meta.title)}</span>
-          <span class="text-[11px] text-slate-400 truncate">${escapeHtml(meta.subtitle)}</span>
+          <span class="text-xs font-bold ${hidden ? 'text-slate-400 line-through' : 'text-white'}">${escapeHtml(meta.title)}</span>
+          <span class="text-[11px] text-slate-400 truncate hidden sm:inline">${escapeHtml(meta.subtitle)}</span>
         </div>
-        <div class="flex items-center gap-1 shrink-0">
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" onclick="toggleSportVisibility('${sport}')" class="px-2.5 py-1 rounded text-[11px] font-bold transition whitespace-nowrap ${
+            hidden
+              ? 'bg-rose-500/15 hover:bg-emerald-500/20 text-rose-300 hover:text-emerald-300 border border-rose-500/30'
+              : 'bg-[#171f30] hover:bg-rose-500/15 text-emerald-400 hover:text-rose-300 border border-[#28334a]'
+          }">
+            ${hidden ? 'Hidden' : 'Visible'}
+          </button>
           <button type="button" onclick="moveSportOrder(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} class="px-2 py-1 rounded bg-[#171f30] hover:bg-[#222d44] disabled:opacity-30 disabled:pointer-events-none text-slate-200 text-xs font-mono font-bold" aria-label="Move ${sport} up">↑</button>
           <button type="button" onclick="moveSportOrder(${idx}, 1)" ${idx === sports.length - 1 ? 'disabled' : ''} class="px-2 py-1 rounded bg-[#171f30] hover:bg-[#222d44] disabled:opacity-30 disabled:pointer-events-none text-slate-200 text-xs font-mono font-bold" aria-label="Move ${sport} down">↓</button>
         </div>
@@ -3736,8 +4059,43 @@ function renderSettingsSportOrder() {
   }).join('');
 }
 
+function toggleSportVisibility(sport) {
+  const upper = String(sport || '').toUpperCase();
+  if (!LEAGUES.includes(upper)) return;
+  const current = sanitizeHiddenSports(appState.prefs.hiddenSports);
+  const idx = current.indexOf(upper);
+  if (idx >= 0) {
+    current.splice(idx, 1);
+    showToast(`${upper} is now visible across all tabs`);
+  } else {
+    current.push(upper);
+    showToast(`${upper} hidden everywhere except Matchup Edges`);
+  }
+  appState.prefs.hiddenSports = sanitizeHiddenSports(current);
+  syncActiveLeagueSelectionsToVisible();
+  persistActiveUserProfile();
+  renderSettingsSportOrder();
+  renderSportTabsAllViews();
+  populateSportSelects();
+  populateTeamDropdown();
+  renderAll();
+}
+
+function showAllSports() {
+  appState.prefs.hiddenSports = [];
+  syncActiveLeagueSelectionsToVisible();
+  persistActiveUserProfile();
+  renderSettingsSportOrder();
+  renderSportTabsAllViews();
+  populateSportSelects();
+  populateTeamDropdown();
+  renderAll();
+  showToast('All sports are now visible');
+}
+
 function applyNewSportOrder(nextOrder) {
   appState.prefs.sportOrder = sanitizeSportOrder(nextOrder);
+  syncActiveLeagueSelectionsToVisible();
   persistActiveUserProfile();
   renderSettingsSportOrder();
   renderSportTabsAllViews();
@@ -3951,8 +4309,9 @@ function applyImportedProfiles(mode) {
   appState.activeUserId = nextActiveId;
   appState.editingUserId = null;
   appState.pendingImportedProfiles = null;
+  appState.confirmingClearHistory = false;
   syncActiveUserToAppState();
-  appState.standingsSport = getOrderedSports()[0] || 'NFL';
+  syncActiveLeagueSelectionsToVisible();
   saveProfilesToStorage();
 
   renderImportConfirmBar();
@@ -3963,43 +4322,241 @@ function applyImportedProfiles(mode) {
   populateTeamDropdown();
   rebuildGamesForActiveUser();
   renderAll();
-  renderSettingsUsers();
-  renderSettingsSportOrder();
-  renderSettingsFavorites();
-  document.getElementById('strictLiveOnlyInput').checked = Boolean(appState.prefs.strictLiveOnly);
-  document.getElementById('unitSizeInput').value = appState.prefs.unitSize || 100;
-  document.getElementById('defaultDensitySelect').value = appState.prefs.density || 'full';
+  renderSettingsView();
   showToast(`Imported ${pending.users.length} user ${pending.users.length === 1 ? 'profile' : 'profiles'}`);
 }
 
-function openSettingsDrawer(focusSection = null) {
-  document.getElementById('strictLiveOnlyInput').checked = Boolean(appState.prefs.strictLiveOnly);
-  document.getElementById('unitSizeInput').value = appState.prefs.unitSize || 100;
-  document.getElementById('defaultDensitySelect').value = appState.prefs.density || 'full';
-  appState.editingUserId = null;
-  appState.pendingImportedProfiles = null;
-  renderImportConfirmBar();
-  renderSettingsUsers();
-  renderSettingsSportOrder();
-  populateSportSelects();
-  renderSettingsFavorites();
-  populateTeamDropdown();
-  document.getElementById('settingsModal').classList.remove('hidden');
+function openWatchModal(gameId) {
+  const game = appState.games.find(g => g.id === gameId);
+  const modal = document.getElementById('watchStreamModal');
+  const body = document.getElementById('watchModalBody');
+  if (!game || !modal || !body) return;
 
-  if (focusSection === 'order') {
-    const orderEl = document.getElementById('settingsSportOrderSection');
-    if (orderEl) setTimeout(() => orderEl.scrollIntoView({ behavior: 'smooth', block: 'start' }), 40);
-  } else if (focusSection === 'users') {
-    const bodyEl = document.getElementById('settingsDrawerBody');
-    if (bodyEl) bodyEl.scrollTop = 0;
+  const resolved = resolveWatchStreams(game);
+  const scoreDisplay = game.state === 'pre'
+    ? escapeHtml(game.statusText)
+    : `${escapeHtml(game.away.abbr)} ${game.away.score} - ${escapeHtml(game.home.abbr)} ${game.home.score} · ${escapeHtml(game.statusText)}`;
+
+  const altsHtml = resolved.alternates.length > 0
+    ? `
+      <div class="space-y-2 pt-2 border-t border-[#1e2738]">
+        <p class="text-[11px] font-semibold text-slate-400">Other Connected Options</p>
+        <div class="flex flex-wrap gap-2">
+          ${resolved.alternates.map(alt => `
+            <a href="${escapeHtml(alt.url)}" target="_blank" rel="noopener noreferrer" onclick="closeWatchModal()" class="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#171f30] hover:bg-[#222d44] border border-[#28334a] text-xs font-semibold text-slate-200 hover:text-white transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+              <span>${escapeHtml(alt.name)}</span>
+              <span class="text-slate-400">↗</span>
+            </a>
+          `).join('')}
+        </div>
+      </div>
+    `
+    : '';
+
+  body.innerHTML = `
+    <div class="flex items-center justify-between gap-3 pb-3 border-b border-[#1e2738]">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="flex items-center -space-x-2 shrink-0">
+          ${renderTeamLogo(game.sport, game.away, 'w-8 h-8')}
+          ${renderTeamLogo(game.sport, game.home, 'w-8 h-8')}
+        </div>
+        <div class="min-w-0">
+          <h4 class="font-display text-xl font-bold text-white truncate leading-tight">${escapeHtml(game.away.shortName)} @ ${escapeHtml(game.home.shortName)}</h4>
+          <p class="text-xs font-mono text-slate-400 tabular-nums truncate">${scoreDisplay}</p>
+        </div>
+      </div>
+      <span class="text-xs font-mono text-slate-300 shrink-0">${escapeHtml(game.sport)}</span>
+    </div>
+
+    <div class="space-y-2">
+      <div class="flex items-center justify-between text-xs">
+        <span class="text-slate-400">Broadcast</span>
+        <span class="font-mono font-semibold text-white">${escapeHtml(resolved.broadcastLabel)}</span>
+      </div>
+      <a href="${escapeHtml(resolved.primary.url)}" target="_blank" rel="noopener noreferrer" onclick="closeWatchModal()" class="w-full min-h-[44px] px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition flex items-center justify-center gap-2 whitespace-nowrap">
+        <span>Open in ${escapeHtml(resolved.primary.name)}</span>
+        <span>↗</span>
+      </a>
+      <p class="text-[11px] text-slate-400 text-center">Opens official ${escapeHtml(resolved.primary.name)} player using your browser sign-in</p>
+    </div>
+
+    ${altsHtml}
+
+    <div class="pt-2 border-t border-[#1e2738] flex items-center justify-between gap-2">
+      <button type="button" onclick="closeWatchModal(); switchMainView('settings', 'streaming');" class="text-xs font-semibold text-emerald-400 hover:text-emerald-300 transition whitespace-nowrap">
+        Change Cable / Stream Providers
+      </button>
+      <button type="button" onclick="closeWatchModal()" class="px-3 py-1.5 rounded-md bg-[#171f30] hover:bg-[#222d44] text-xs font-semibold text-slate-300 whitespace-nowrap">
+        Close
+      </button>
+    </div>
+  `;
+
+  modal.classList.remove('hidden');
+}
+
+function closeWatchModal() {
+  const modal = document.getElementById('watchStreamModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function renderSettingsStreamingProviders() {
+  const cableSel = document.getElementById('primaryCableSelect');
+  const togglesEl = document.getElementById('streamingProviderToggles');
+  const customListEl = document.getElementById('customProvidersList');
+  if (!cableSel || !togglesEl || !customListEl) return;
+
+  const sp = sanitizeStreamingPrefs(appState.prefs.streamingPrefs);
+  appState.prefs.streamingPrefs = sp;
+  const allProviders = getAllProviders(sp);
+  const cableAndCustom = allProviders.filter(p => p.category === 'cable' || p.category === 'custom');
+
+  cableSel.innerHTML = cableAndCustom.map(p =>
+    `<option value="${escapeHtml(p.id)}" ${p.id === sp.primaryCableProvider ? 'selected' : ''}>${escapeHtml(p.name)}</option>`
+  ).join('');
+  cableSel.value = sp.primaryCableProvider;
+
+  const enabledSet = new Set(sp.enabledProviders);
+  togglesEl.innerHTML = allProviders.map(p => {
+    const checked = enabledSet.has(p.id) ? 'checked' : '';
+    return `
+      <label class="px-2.5 py-2 rounded-lg bg-[#090c12] border border-[#1e2738] hover:border-[#2d3b55] flex items-center gap-2 cursor-pointer text-xs">
+        <input type="checkbox" ${checked} onchange="toggleStreamingProvider('${escapeAttr(p.id)}', this.checked)" class="w-3.5 h-3.5 accent-emerald-500 rounded shrink-0" />
+        <span class="text-slate-200 font-semibold truncate">${escapeHtml(p.name)}</span>
+      </label>
+    `;
+  }).join('');
+
+  if (sp.customProviders.length === 0) {
+    customListEl.innerHTML = '';
+  } else {
+    customListEl.innerHTML = sp.customProviders.map(cp => `
+      <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#090c12] border border-[#1e2738] text-xs">
+        <span class="font-bold text-white">${escapeHtml(cp.name)}</span>
+        <button type="button" onclick="removeCustomStreamingProvider('${escapeAttr(cp.id)}')" class="text-slate-400 hover:text-rose-400 font-bold" aria-label="Remove provider">✕</button>
+      </div>
+    `).join('');
   }
+}
+
+function updatePrimaryCableProvider(providerId) {
+  const sp = sanitizeStreamingPrefs(appState.prefs.streamingPrefs);
+  sp.primaryCableProvider = providerId;
+  if (!sp.enabledProviders.includes(providerId)) {
+    sp.enabledProviders.push(providerId);
+  }
+  appState.prefs.streamingPrefs = sanitizeStreamingPrefs(sp);
+  persistPrefs();
+  renderSettingsStreamingProviders();
+  renderAll();
+  const activeProv = getAllProviders(appState.prefs.streamingPrefs).find(p => p.id === providerId);
+  showToast(`Primary TV set to ${activeProv?.name || providerId}`);
+}
+
+function toggleStreamingProvider(providerId, checked) {
+  const sp = sanitizeStreamingPrefs(appState.prefs.streamingPrefs);
+  const set = new Set(sp.enabledProviders);
+  if (checked) {
+    set.add(providerId);
+  } else {
+    set.delete(providerId);
+  }
+  sp.enabledProviders = Array.from(set);
+  appState.prefs.streamingPrefs = sanitizeStreamingPrefs(sp);
+  persistPrefs();
+  renderAll();
+}
+
+function addCustomStreamingProvider() {
+  const nameInput = document.getElementById('customProviderNameInput');
+  const urlInput = document.getElementById('customProviderUrlInput');
+  if (!nameInput || !urlInput) return;
+
+  const name = nameInput.value.trim().slice(0, 28);
+  const safeUrl = sanitizeProviderUrl(urlInput.value);
+  if (!name) {
+    showToast('Enter a provider name');
+    return;
+  }
+  if (!safeUrl) {
+    showToast('Enter a valid https:// URL without login credentials');
+    return;
+  }
+
+  const sp = sanitizeStreamingPrefs(appState.prefs.streamingPrefs);
+  const customId = `custom-${Date.now()}`;
+  sp.customProviders.push({
+    id: customId,
+    name,
+    shortName: name,
+    category: 'custom',
+    url: safeUrl,
+    supportsLinearTv: true,
+    exclusiveKeywords: [],
+  });
+  sp.enabledProviders.push(customId);
+  appState.prefs.streamingPrefs = sanitizeStreamingPrefs(sp);
+  nameInput.value = '';
+  urlInput.value = '';
+  persistPrefs();
+  renderSettingsStreamingProviders();
+  renderAll();
+  showToast(`Added provider: ${name}`);
+}
+
+function removeCustomStreamingProvider(customId) {
+  const sp = sanitizeStreamingPrefs(appState.prefs.streamingPrefs);
+  sp.customProviders = sp.customProviders.filter(cp => cp.id !== customId);
+  sp.enabledProviders = sp.enabledProviders.filter(id => id !== customId);
+  if (sp.primaryCableProvider === customId) {
+    sp.primaryCableProvider = DEFAULT_STREAMING_PREFS.primaryCableProvider;
+  }
+  appState.prefs.streamingPrefs = sanitizeStreamingPrefs(sp);
+  persistPrefs();
+  renderSettingsStreamingProviders();
+  renderAll();
+}
+
+function openSettingsDrawer(focusSection = null) {
+  switchMainView('settings', focusSection);
 }
 
 function closeSettingsDrawer() {
   appState.editingUserId = null;
   appState.pendingImportedProfiles = null;
+  appState.confirmingClearHistory = false;
   renderImportConfirmBar();
-  document.getElementById('settingsModal').classList.add('hidden');
+}
+
+function renderSettingsView() {
+  const strictEl = document.getElementById('strictLiveOnlyInput');
+  const unitEl = document.getElementById('unitSizeInput');
+  const densityEl = document.getElementById('defaultDensitySelect');
+  if (strictEl) strictEl.checked = Boolean(appState.prefs.strictLiveOnly);
+  if (unitEl) unitEl.value = appState.prefs.unitSize || 100;
+  if (densityEl) densityEl.value = appState.prefs.density || 'full';
+
+  renderImportConfirmBar();
+  renderSettingsUsers();
+  renderSettingsSportOrder();
+  populateSportSelects();
+  renderSettingsFavorites();
+  renderSettingsStreamingProviders();
+  populateTeamDropdown();
+  renderRecordView();
+}
+
+function handleInstantSettingsChange() {
+  const strictEl = document.getElementById('strictLiveOnlyInput');
+  const unitEl = document.getElementById('unitSizeInput');
+  const densityEl = document.getElementById('defaultDensitySelect');
+  if (strictEl) appState.prefs.strictLiveOnly = strictEl.checked;
+  if (unitEl) appState.prefs.unitSize = Math.max(1, parseFloat(unitEl.value) || 100);
+  if (densityEl) appState.prefs.density = densityEl.value === 'compact' ? 'compact' : 'full';
+  persistPrefs();
+  rebuildGamesForActiveUser();
+  renderAll();
+  showToast('Preferences updated');
 }
 
 function renderSettingsFavorites() {
@@ -4009,28 +4566,41 @@ function renderSettingsFavorites() {
     container.innerHTML = '<p class="text-xs text-slate-400">No favorite teams pinned for this user yet.</p>';
     return;
   }
-  container.innerHTML = appState.prefs.favorites.map((fav, idx) => `
-    <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#101520] border border-[#1e2738] text-xs">
-      ${renderTeamLogo(fav.sport, { abbr: fav.abbr, id: fav.espnId }, 'w-4 h-4')}
-      <span class="font-bold text-white">${escapeHtml(fav.name)}</span>
-      <span class="font-mono text-slate-400">${fav.sport}</span>
-      <button onclick="removeFavoriteTeam(${idx})" class="ml-1 text-slate-400 hover:text-rose-400 font-bold" aria-label="Remove">✕</button>
-    </div>
-  `).join('');
+  container.innerHTML = appState.prefs.favorites.map((fav, idx) => {
+    const hidden = isSportHidden(fav.sport);
+    return `
+      <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#090c12] border border-[#1e2738] text-xs ${hidden ? 'opacity-60' : ''}">
+        ${renderTeamLogo(fav.sport, { abbr: fav.abbr, id: fav.espnId }, 'w-4 h-4')}
+        <span class="font-bold text-white">${escapeHtml(fav.name)}</span>
+        <span class="font-mono text-slate-400">${fav.sport}${hidden ? ' · Hidden' : ''}</span>
+        <button onclick="removeFavoriteTeam(${idx})" class="ml-1 text-slate-400 hover:text-rose-400 font-bold" aria-label="Remove">✕</button>
+      </div>
+    `;
+  }).join('');
 }
 
 function populateTeamDropdown() {
   const sportEl = document.getElementById('favSportSelect');
   const select = document.getElementById('favTeamSelect');
   if (!sportEl || !select) return;
-  const sport = sportEl.value || getOrderedSports()[0] || 'NFL';
+  const visible = getVisibleSports();
+  if (visible.length === 0) {
+    select.innerHTML = '<option value="">Unhide a sport first</option>';
+    select.disabled = true;
+    return;
+  }
+  select.disabled = false;
+  const sport = visible.includes(sportEl.value) ? sportEl.value : visible[0];
   const teams = TEAM_DIRECTORY[sport] || [];
   select.innerHTML = teams.map(t => `<option value="${escapeHtml(t.abbr)}">${escapeHtml(t.name)} (${escapeHtml(t.abbr)})</option>`).join('');
 }
 
 function addSelectedFavoriteTeam() {
-  const sport = document.getElementById('favSportSelect').value;
-  const abbr = document.getElementById('favTeamSelect').value;
+  const sportEl = document.getElementById('favSportSelect');
+  const teamEl = document.getElementById('favTeamSelect');
+  if (!sportEl || !teamEl) return;
+  const sport = sportEl.value;
+  const abbr = teamEl.value;
   const meta = getTeamMeta(sport, abbr);
   if (!meta) return;
   const exists = appState.prefs.favorites.some(f => f.sport === sport && teamAbbrMatches(f.abbr, abbr));
@@ -4054,20 +4624,14 @@ function removeFavoriteTeam(idx) {
   renderAll();
 }
 
-function saveSettings() {
-  appState.prefs.strictLiveOnly = document.getElementById('strictLiveOnlyInput').checked;
-  appState.prefs.unitSize = Math.max(1, parseFloat(document.getElementById('unitSizeInput').value) || 100);
-  appState.prefs.density = document.getElementById('defaultDensitySelect').value;
-  persistPrefs();
-  closeSettingsDrawer();
-  rebuildGamesForActiveUser();
-  renderAll();
-  showToast('Settings saved');
-}
-
 function clearApiCacheAndSync() {
   try { localStorage.removeItem(STORAGE_KEYS.CACHE); } catch (_e) {}
-  closeSettingsDrawer();
+  appState.statsState.mlbTeamStats = {};
+  appState.statsState.mlbLeaders = {};
+  appState.statsState.mlbRosters = {};
+  appState.statsState.espnLeaders = {};
+  appState.statsState.espnRosters = {};
+  appState.statsState.espnTeamStats = {};
   syncAllData(true);
 }
 
@@ -4080,7 +4644,7 @@ function showToast(msg) {
 }
 
 /****************************************************************************
- * 10. PICK LEDGER ("MY RECORD") & CHART.JS ANALYTICS
+ * 10. PICK LEDGER ("MY RECORD" IN SETTINGS) & CHART.JS ANALYTICS
  ****************************************************************************/
 function calculateBetNetUnits(bet) {
   if (bet.status === 'pending' || bet.status === 'push') return 0;
@@ -4091,10 +4655,11 @@ function calculateBetNetUnits(bet) {
 }
 
 function updateHeaderRecordText() {
+  const el = document.getElementById('headerRecordText');
+  if (!el) return;
   const wins = appState.bets.filter(b => b.status === 'win').length;
   const losses = appState.bets.filter(b => b.status === 'loss').length;
-  const el = document.getElementById('headerRecordText');
-  if (el) el.textContent = `${wins}-${losses}`;
+  el.textContent = `${wins}-${losses}`;
 }
 
 function openLogPlayModal(sport = null, matchup = '', market = 'Spread', selection = '', book = 'ESPN BET', odds = -110, rationale = '') {
@@ -4132,7 +4697,8 @@ function submitLoggedPlay(e) {
   appState.bets.unshift(bet);
   persistBets();
   closeLogPlayModal();
-  if (appState.activeMainView === 'record') renderRecordView();
+  if (appState.activeMainView === 'settings') renderRecordView();
+  renderSettingsUsers();
   showToast(`Logged: ${bet.selection}`);
 }
 
@@ -4142,12 +4708,41 @@ function updateBetStatus(betId, newStatus) {
   b.status = newStatus;
   persistBets();
   renderRecordView();
+  renderSettingsUsers();
 }
 
 function deleteBet(betId) {
   appState.bets = appState.bets.filter(x => x.id !== betId);
   persistBets();
   renderRecordView();
+  renderSettingsUsers();
+}
+
+function requestClearBetHistory() {
+  if (appState.bets.length === 0) {
+    showToast('Pick history is already empty');
+    return;
+  }
+  appState.confirmingClearHistory = true;
+  const bar = document.getElementById('clearHistoryConfirmBar');
+  if (bar) bar.classList.remove('hidden');
+}
+
+function cancelClearBetHistory() {
+  appState.confirmingClearHistory = false;
+  const bar = document.getElementById('clearHistoryConfirmBar');
+  if (bar) bar.classList.add('hidden');
+}
+
+function confirmClearBetHistory() {
+  appState.bets = [];
+  appState.confirmingClearHistory = false;
+  const bar = document.getElementById('clearHistoryConfirmBar');
+  if (bar) bar.classList.add('hidden');
+  persistBets();
+  renderRecordView();
+  renderSettingsUsers();
+  showToast('Pick history cleared');
 }
 
 function setBetFilter(filter) {
@@ -4166,8 +4761,18 @@ function renderRecordView() {
   const profileNameEl = document.getElementById('recordProfileName');
   if (profileNameEl) profileNameEl.textContent = activeUser?.name || 'User 1';
 
+  const clearBar = document.getElementById('clearHistoryConfirmBar');
+  if (clearBar) {
+    if (appState.confirmingClearHistory && appState.bets.length > 0) {
+      clearBar.classList.remove('hidden');
+    } else {
+      clearBar.classList.add('hidden');
+    }
+  }
+
   const unitSize = appState.prefs.unitSize || 100;
-  document.getElementById('unitSizeDisplay').textContent = `$${unitSize}`;
+  const unitDisp = document.getElementById('unitSizeDisplay');
+  if (unitDisp) unitDisp.textContent = `$${unitSize}`;
 
   const chartMetaEl = document.getElementById('recordChartLeaguesMeta');
   if (chartMetaEl) chartMetaEl.textContent = getOrderedSports().join(' · ');
@@ -4203,78 +4808,91 @@ function renderRecordView() {
   const roi = stakedSettled > 0 ? ((netUnits / stakedSettled) * 100).toFixed(1) : '0.0';
 
   const nuEl = document.getElementById('kpiNetUnits');
-  nuEl.textContent = `${netUnits >= 0 ? '+' : ''}${netUnits.toFixed(2)}u`;
-  nuEl.className = `text-2xl sm:text-3xl font-bold font-mono tabular-nums mt-1 ${netUnits >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+  if (nuEl) {
+    nuEl.textContent = `${netUnits >= 0 ? '+' : ''}${netUnits.toFixed(2)}u`;
+    nuEl.className = `text-2xl sm:text-3xl font-bold font-mono tabular-nums mt-1 ${netUnits >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+  }
 
   const npEl = document.getElementById('kpiNetProfit');
-  npEl.textContent = `${netProfit >= 0 ? '+$' : '-$'}${Math.abs(netProfit).toLocaleString()}`;
-  npEl.className = `text-2xl sm:text-3xl font-bold font-mono tabular-nums mt-1 ${netProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+  if (npEl) {
+    npEl.textContent = `${netProfit >= 0 ? '+$' : '-$'}${Math.abs(netProfit).toLocaleString()}`;
+    npEl.className = `text-2xl sm:text-3xl font-bold font-mono tabular-nums mt-1 ${netProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}`;
+  }
 
-  document.getElementById('kpiPendingUnits').textContent = `${pendingUnits.toFixed(2)}u pending`;
-  document.getElementById('kpiRoi').textContent = `ROI: ${roi}%`;
-  document.getElementById('kpiWinRate').textContent = `${winRate}%`;
-  document.getElementById('kpiRecordWLP').textContent = `${wins}-${losses}-${pushes}`;
-  document.getElementById('kpiTotalBets').textContent = `${appState.bets.length} logged plays`;
+  const pendingEl = document.getElementById('kpiPendingUnits');
+  if (pendingEl) pendingEl.textContent = `${pendingUnits.toFixed(2)}u pending`;
+  const roiEl = document.getElementById('kpiRoi');
+  if (roiEl) roiEl.textContent = `ROI: ${roi}%`;
+  const wrEl = document.getElementById('kpiWinRate');
+  if (wrEl) wrEl.textContent = `${winRate}%`;
+  const recEl = document.getElementById('kpiRecordWLP');
+  if (recEl) recEl.textContent = `${wins}-${losses}-${pushes}`;
+  const totEl = document.getElementById('kpiTotalBets');
+  if (totEl) totEl.textContent = `${appState.bets.length} logged plays`;
 
   const mSplitEl = document.getElementById('marketSplitBreakdown');
-  const mEntries = Object.entries(marketStats);
-  mSplitEl.innerHTML = mEntries.length === 0
-    ? '<p class="text-slate-400">No plays logged yet.</p>'
-    : mEntries.map(([mkt, st]) => `
-        <div class="flex items-center justify-between py-2 border-b border-[#182030] last:border-0">
-          <div>
-            <p class="font-semibold text-white">${escapeHtml(mkt)}</p>
-            <p class="text-[11px] font-mono text-slate-400 tabular-nums">${st.w}-${st.l}</p>
+  if (mSplitEl) {
+    const mEntries = Object.entries(marketStats);
+    mSplitEl.innerHTML = mEntries.length === 0
+      ? '<p class="text-slate-400">No plays logged yet.</p>'
+      : mEntries.map(([mkt, st]) => `
+          <div class="flex items-center justify-between py-2 border-b border-[#182030] last:border-0">
+            <div>
+              <p class="font-semibold text-white">${escapeHtml(mkt)}</p>
+              <p class="text-[11px] font-mono text-slate-400 tabular-nums">${st.w}-${st.l}</p>
+            </div>
+            <span class="font-mono font-bold tabular-nums ${st.units >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${st.units >= 0 ? '+' : ''}${st.units.toFixed(2)}u</span>
           </div>
-          <span class="font-mono font-bold tabular-nums ${st.units >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${st.units >= 0 ? '+' : ''}${st.units.toFixed(2)}u</span>
-        </div>
-      `).join('');
+        `).join('');
+  }
 
   const tbody = document.getElementById('betHistoryTableBody');
-  const visibleBets = appState.betFilter === 'ALL'
-    ? appState.bets
-    : appState.bets.filter(b => b.status === appState.betFilter);
+  if (tbody) {
+    const visibleBets = appState.betFilter === 'ALL'
+      ? appState.bets
+      : appState.bets.filter(b => b.status === appState.betFilter);
 
-  tbody.innerHTML = visibleBets.length === 0
-    ? `<tr><td colspan="7" class="py-8 text-center text-slate-400">No plays in this filter.</td></tr>`
-    : visibleBets.map(b => {
-        const net = calculateBetNetUnits(b);
-        const statusText = b.status === 'win'
-          ? '<span class="text-emerald-400 font-bold">Win</span>'
-          : b.status === 'loss'
-            ? '<span class="text-rose-400 font-bold">Loss</span>'
-            : b.status === 'push'
-              ? '<span class="text-slate-300 font-bold">Push</span>'
-              : '<span class="text-amber-300 font-bold">Pending</span>';
+    tbody.innerHTML = visibleBets.length === 0
+      ? `<tr><td colspan="7" class="py-8 text-center text-slate-400">No plays in this filter.</td></tr>`
+      : visibleBets.map(b => {
+          const net = calculateBetNetUnits(b);
+          const statusText = b.status === 'win'
+            ? '<span class="text-emerald-400 font-bold">Win</span>'
+            : b.status === 'loss'
+              ? '<span class="text-rose-400 font-bold">Loss</span>'
+              : b.status === 'push'
+                ? '<span class="text-slate-300 font-bold">Push</span>'
+                : '<span class="text-amber-300 font-bold">Pending</span>';
 
-        return `
-          <tr class="hover:bg-[#141b29]">
-            <td class="py-3 px-4">
-              <p class="font-bold text-white">${escapeHtml(b.sport)} · ${escapeHtml(b.matchup)}</p>
-              <p class="text-[11px] font-mono text-slate-500">${escapeHtml(b.date)}</p>
-            </td>
-            <td class="py-3 px-4">
-              <p class="font-bold text-white">${escapeHtml(b.selection)}</p>
-              ${b.rationale ? `<p class="text-[11px] text-slate-400 mt-0.5 max-w-xs truncate">${escapeHtml(b.rationale)}</p>` : ''}
-            </td>
-            <td class="py-3 px-4 font-mono tabular-nums">
-              <span class="text-slate-300">${escapeHtml(b.book)}</span>
-              <span class="text-slate-400 ml-1">${formatOdds(b.odds)}</span>
-            </td>
-            <td class="py-3 px-4 font-mono font-bold text-white tabular-nums">${b.units.toFixed(2)}u</td>
-            <td class="py-3 px-4">${statusText}</td>
-            <td class="py-3 px-4 text-right font-mono font-bold tabular-nums ${net > 0 ? 'text-emerald-400' : net < 0 ? 'text-rose-400' : 'text-slate-400'}">
-              ${b.status === 'pending' ? '—' : `${net >= 0 ? '+' : ''}${net.toFixed(2)}u`}
-            </td>
-            <td class="py-3 px-4 text-right whitespace-nowrap">
-              <button onclick="updateBetStatus('${b.id}', 'win')" class="px-2 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500 hover:text-slate-950 text-emerald-400 font-bold text-[11px]" title="Grade Win">W</button>
-              <button onclick="updateBetStatus('${b.id}', 'loss')" class="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500 hover:text-white text-rose-400 font-bold text-[11px]" title="Grade Loss">L</button>
-              <button onclick="updateBetStatus('${b.id}', 'push')" class="px-2 py-1 rounded bg-slate-700/50 hover:bg-slate-600 text-slate-300 font-bold text-[11px]" title="Grade Push">P</button>
-              <button onclick="deleteBet('${b.id}')" class="ml-1 px-1.5 py-1 text-slate-500 hover:text-rose-400 text-[11px]" title="Delete">✕</button>
-            </td>
-          </tr>
-        `;
-      }).join('');
+          return `
+            <tr class="hover:bg-[#141b29]">
+              <td class="py-3 px-4">
+                <p class="font-bold text-white">${escapeHtml(b.sport)} · ${escapeHtml(b.matchup)}</p>
+                <p class="text-[11px] font-mono text-slate-500">${escapeHtml(b.date)}</p>
+              </td>
+              <td class="py-3 px-4">
+                <p class="font-bold text-white">${escapeHtml(b.selection)}</p>
+                ${b.rationale ? `<p class="text-[11px] text-slate-400 mt-0.5 max-w-xs truncate">${escapeHtml(b.rationale)}</p>` : ''}
+              </td>
+              <td class="py-3 px-4 font-mono tabular-nums">
+                <span class="text-slate-300">${escapeHtml(b.book)}</span>
+                <span class="text-slate-400 ml-1">${formatOdds(b.odds)}</span>
+              </td>
+              <td class="py-3 px-4 font-mono font-bold text-white tabular-nums">${b.units.toFixed(2)}u</td>
+              <td class="py-3 px-4">${statusText}</td>
+              <td class="py-3 px-4 text-right font-mono font-bold tabular-nums ${net > 0 ? 'text-emerald-400' : net < 0 ? 'text-rose-400' : 'text-slate-400'}">
+                ${b.status === 'pending' ? '—' : `${net >= 0 ? '+' : ''}${net.toFixed(2)}u`}
+              </td>
+              <td class="py-3 px-4 text-right whitespace-nowrap">
+                <button onclick="updateBetStatus('${b.id}', 'win')" class="px-2 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500 hover:text-slate-950 text-emerald-400 font-bold text-[11px]" title="Grade Win">W</button>
+                <button onclick="updateBetStatus('${b.id}', 'loss')" class="px-2 py-1 rounded bg-rose-500/15 hover:bg-rose-500 hover:text-white text-rose-400 font-bold text-[11px]" title="Grade Loss">L</button>
+                <button onclick="updateBetStatus('${b.id}', 'push')" class="px-2 py-1 rounded bg-slate-700/50 hover:bg-slate-600 text-slate-300 font-bold text-[11px]" title="Grade Push">P</button>
+                <button onclick="deleteBet('${b.id}')" class="ml-1 px-1.5 py-1 text-slate-500 hover:text-rose-400 text-[11px]" title="Delete">✕</button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+  }
 
   renderSportPerformanceChart(sportUnits);
 }
@@ -4311,7 +4929,1465 @@ function renderSportPerformanceChart(sportUnits) {
 }
 
 /****************************************************************************
- * 11. INITIALIZATION BOOTSTRAP
+ * 11. STATS REFERENCE CENTER (BASEBALL-REFERENCE STYLE + MULTI-SPORT)
+ ****************************************************************************/
+const MLB_STATS_BASE = 'https://statsapi.mlb.com/api/v1';
+
+function parseSortableValue(val) {
+  if (val === null || val === undefined) return { isMissing: true, num: 0, str: '' };
+  const str = String(val).trim();
+  if (!str || str === '-' || str === '--' || str === '-.---' || str === '.---') {
+    return { isMissing: true, num: 0, str: '' };
+  }
+  // Handle W-L records like "94-68"
+  const recMatch = str.match(/^(\d+)-(\d+)(?:-(\d+))?$/);
+  if (recMatch) {
+    const w = parseInt(recMatch[1], 10);
+    const l = parseInt(recMatch[2], 10);
+    const t = recMatch[3] ? parseInt(recMatch[3], 10) : 0;
+    const tot = w + l + t;
+    return { isMissing: false, num: tot > 0 ? w / tot : w, str };
+  }
+  // Handle numeric values including leading dots (.316), +/- diffs (+42), and % (48.2%)
+  const cleaned = str.replace(/[+,%$,]/g, '');
+  if (/^-?\d*\.?\d+$/.test(cleaned)) {
+    return { isMissing: false, num: parseFloat(cleaned), str };
+  }
+  return { isMissing: false, num: NaN, str: str.toLowerCase() };
+}
+
+function sortStatsRows(rows, tableKey, defaultKey, defaultDir = 'desc') {
+  const sortCfg = appState.statsState.sortBy[tableKey] || { key: defaultKey, dir: defaultDir };
+  const dirMult = sortCfg.dir === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const va = parseSortableValue(a[sortCfg.key]);
+    const vb = parseSortableValue(b[sortCfg.key]);
+    if (va.isMissing && vb.isMissing) return 0;
+    if (va.isMissing) return 1;
+    if (vb.isMissing) return -1;
+    if (!Number.isNaN(va.num) && !Number.isNaN(vb.num)) {
+      if (va.num !== vb.num) return (va.num - vb.num) * dirMult;
+      return String(a.name || a.player || '').localeCompare(String(b.name || b.player || ''));
+    }
+    return va.str.localeCompare(vb.str) * dirMult;
+  });
+}
+
+function toggleStatsSort(tableKey, colKey, defaultDir = 'desc') {
+  const current = appState.statsState.sortBy[tableKey];
+  if (current && current.key === colKey) {
+    appState.statsState.sortBy[tableKey] = { key: colKey, dir: current.dir === 'desc' ? 'asc' : 'desc' };
+  } else {
+    appState.statsState.sortBy[tableKey] = { key: colKey, dir: defaultDir };
+  }
+  renderStatsView();
+}
+
+function renderSortableTh(tableKey, colKey, label, align = 'right', defaultKey = '', defaultDir = 'desc', title = '') {
+  const cfg = appState.statsState.sortBy[tableKey] || { key: defaultKey, dir: defaultDir };
+  const isSorted = cfg.key === colKey;
+  const arrow = isSorted ? (cfg.dir === 'asc' ? ' ▲' : ' ▼') : '';
+  const alignCls = align === 'left' ? 'text-left' : 'text-right';
+  return `<th title="${escapeHtml(title || label)}" onclick="toggleStatsSort('${escapeAttr(tableKey)}', '${escapeAttr(colKey)}', '${defaultDir}')" class="py-2 px-2.5 ${alignCls} cursor-pointer select-none hover:text-white transition whitespace-nowrap ${isSorted ? 'text-emerald-400 font-bold' : 'text-slate-400'}">${escapeHtml(label)}${arrow}</th>`;
+}
+
+function setStatsSport(sport) {
+  appState.statsSport = sport;
+  appState.statsState.selectedTeamId = '';
+  appState.statsState.searchQuery = '';
+  const searchInp = document.getElementById('statsSearchInput');
+  if (searchInp) searchInp.value = '';
+  renderStatsSportTabs();
+  renderStatsView();
+}
+
+function setStatsSubView(subView) {
+  appState.statsState.subView = subView;
+  renderStatsView();
+}
+
+function setMlbStatGroup(group) {
+  appState.statsState.mlbGroup = group === 'pitching' ? 'pitching' : 'hitting';
+  renderStatsView();
+}
+
+function handleStatsTeamChange(teamId) {
+  appState.statsState.selectedTeamId = teamId;
+  renderStatsView();
+}
+
+function handleStatsSeasonChange(yearVal) {
+  const yr = parseInt(yearVal, 10);
+  if (!isNaN(yr)) {
+    appState.statsState.season = yr;
+    renderStatsView();
+  }
+}
+
+function handleStatsSearchInput(val) {
+  appState.statsState.searchQuery = String(val || '').trim().toLowerCase();
+  renderStatsView();
+}
+
+function jumpToTeamRoster(sport, teamId) {
+  appState.statsSport = sport;
+  appState.statsState.subView = 'roster';
+  appState.statsState.selectedTeamId = String(teamId || '');
+  appState.statsState.searchQuery = '';
+  const searchInp = document.getElementById('statsSearchInput');
+  if (searchInp) searchInp.value = '';
+  renderStatsSportTabs();
+  renderStatsView();
+}
+
+function updateStatsToolbarControls(sport) {
+  const subView = appState.statsState.subView;
+  ['team', 'leaders', 'roster'].forEach(sv => {
+    const btn = document.getElementById(`statsSubBtn-${sv}`);
+    if (!btn) return;
+    btn.className = sv === subView
+      ? 'stats-sub-btn min-h-[36px] px-3.5 py-1.5 rounded-md text-xs font-bold bg-white text-slate-950 transition whitespace-nowrap shrink-0'
+      : 'stats-sub-btn min-h-[36px] px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white transition whitespace-nowrap shrink-0';
+  });
+
+  const mlbGroupWrap = document.getElementById('statsMlbGroupToggle');
+  if (mlbGroupWrap) {
+    if (sport === 'MLB' && (subView === 'team' || subView === 'leaders')) {
+      mlbGroupWrap.classList.remove('hidden');
+      const hitBtn = document.getElementById('mlbGroupBtn-hitting');
+      const pitBtn = document.getElementById('mlbGroupBtn-pitching');
+      if (hitBtn && pitBtn) {
+        const isHit = appState.statsState.mlbGroup === 'hitting';
+        hitBtn.className = isHit
+          ? 'px-3 py-1.5 rounded-md text-xs font-bold bg-emerald-500 text-slate-950 transition whitespace-nowrap shrink-0'
+          : 'px-3 py-1.5 rounded-md text-xs font-semibold text-slate-300 hover:text-white transition whitespace-nowrap shrink-0';
+        pitBtn.className = !isHit
+          ? 'px-3 py-1.5 rounded-md text-xs font-bold bg-emerald-500 text-slate-950 transition whitespace-nowrap shrink-0'
+          : 'px-3 py-1.5 rounded-md text-xs font-semibold text-slate-300 hover:text-white transition whitespace-nowrap shrink-0';
+      }
+    } else {
+      mlbGroupWrap.classList.add('hidden');
+    }
+  }
+
+  const seasonSel = document.getElementById('statsSeasonSelect');
+  if (seasonSel) {
+    if (sport === 'MLB') {
+      seasonSel.classList.remove('hidden');
+      const curY = new Date().getFullYear();
+      const years = [curY, curY - 1, curY - 2, curY - 3];
+      seasonSel.innerHTML = years.map(y => `<option value="${y}" ${y === appState.statsState.season ? 'selected' : ''}>${y} Season</option>`).join('');
+      seasonSel.value = String(appState.statsState.season);
+    } else {
+      seasonSel.classList.add('hidden');
+    }
+  }
+
+  const teamSel = document.getElementById('statsTeamSelect');
+  if (teamSel) {
+    if (subView === 'roster') {
+      teamSel.classList.remove('hidden');
+      if (sport === 'MLB' && Array.isArray(appState.statsState.mlbTeams) && appState.statsState.mlbTeams.length > 0) {
+        const teams = [...appState.statsState.mlbTeams].sort((a, b) => a.name.localeCompare(b.name));
+        if (!appState.statsState.selectedTeamId || !teams.some(t => String(t.id) === String(appState.statsState.selectedTeamId))) {
+          const favMlb = appState.prefs.favorites.find(f => f.sport === 'MLB');
+          const favMatch = favMlb ? teams.find(t => teamAbbrMatches(t.abbr, favMlb.abbr)) : null;
+          appState.statsState.selectedTeamId = String(favMatch?.id || teams[0].id);
+        }
+        teamSel.innerHTML = teams.map(t => `<option value="${escapeHtml(t.id)}" ${String(t.id) === String(appState.statsState.selectedTeamId) ? 'selected' : ''}>${escapeHtml(t.name)} (${escapeHtml(t.abbr)})</option>`).join('');
+        teamSel.value = String(appState.statsState.selectedTeamId);
+      } else {
+        const teams = [...(TEAM_DIRECTORY[sport] || [])].sort((a, b) => a.name.localeCompare(b.name));
+        const validTeams = teams.filter(t => t.espnId);
+        if (!appState.statsState.selectedTeamId || !validTeams.some(t => String(t.espnId) === String(appState.statsState.selectedTeamId))) {
+          const favTeam = appState.prefs.favorites.find(f => f.sport === sport);
+          const favMatch = favTeam ? validTeams.find(t => teamAbbrMatches(t.abbr, favTeam.abbr)) : null;
+          appState.statsState.selectedTeamId = String(favMatch?.espnId || validTeams[0]?.espnId || '');
+        }
+        teamSel.innerHTML = validTeams.map(t => `<option value="${escapeHtml(t.espnId)}" ${String(t.espnId) === String(appState.statsState.selectedTeamId) ? 'selected' : ''}>${escapeHtml(t.name)} (${escapeHtml(t.abbr)})</option>`).join('');
+        teamSel.value = String(appState.statsState.selectedTeamId);
+      }
+    } else {
+      teamSel.classList.add('hidden');
+    }
+  }
+}
+
+async function ensureMlbTeamsLoaded() {
+  if (Array.isArray(appState.statsState.mlbTeams) && appState.statsState.mlbTeams.length > 0) {
+    return appState.statsState.mlbTeams;
+  }
+  const res = await safeFetchJson(`${MLB_STATS_BASE}/teams?sportId=1`, 7000, false, TEAMS_CACHE_TTL_MS);
+  if (res.ok && Array.isArray(res.data?.teams)) {
+    appState.statsState.mlbTeams = res.data.teams.map(t => ({
+      id: String(t.id),
+      abbr: t.abbreviation || '',
+      name: t.name || t.teamName || '',
+      league: t.league?.name || '',
+      division: t.division?.name || '',
+    }));
+  } else {
+    appState.statsState.mlbTeams = [];
+  }
+  return appState.statsState.mlbTeams;
+}
+
+async function fetchMlbTeamStats(season) {
+  if (appState.statsState.mlbTeamStats[season]) {
+    return appState.statsState.mlbTeamStats[season];
+  }
+  await ensureMlbTeamsLoaded();
+  const teamMetaMap = new Map((appState.statsState.mlbTeams || []).map(t => [String(t.id), t]));
+
+  const loadForSeason = async (yr) => {
+    const [hitRes, pitRes, stdRes] = await Promise.all([
+      safeFetchJson(`${MLB_STATS_BASE}/teams/stats?season=${yr}&sportIds=1&group=hitting&stats=season`, 7000, false, 3600000),
+      safeFetchJson(`${MLB_STATS_BASE}/teams/stats?season=${yr}&sportIds=1&group=pitching&stats=season`, 7000, false, 3600000),
+      safeFetchJson(`${MLB_STATS_BASE}/standings?leagueId=103,104&season=${yr}`, 7000, false, 3600000),
+    ]);
+    const hitSplits = hitRes.data?.stats?.[0]?.splits || [];
+    const pitSplits = pitRes.data?.stats?.[0]?.splits || [];
+    const records = stdRes.data?.records || [];
+    return { hitSplits, pitSplits, records, yr };
+  };
+
+  let fetched = await loadForSeason(season);
+  if (fetched.hitSplits.length === 0 && season >= new Date().getFullYear()) {
+    const fallbackYr = season - 1;
+    const retry = await loadForSeason(fallbackYr);
+    if (retry.hitSplits.length > 0) {
+      appState.statsState.season = fallbackYr;
+      fetched = retry;
+    }
+  }
+
+  const standingsMap = new Map();
+  for (const div of fetched.records) {
+    for (const tr of (div.teamRecords || [])) {
+      const tid = String(tr.team?.id || '');
+      standingsMap.set(tid, {
+        w: tr.wins ?? 0,
+        l: tr.losses ?? 0,
+        pct: tr.winningPercentage || '.000',
+        rs: tr.runsScored ?? '-',
+        ra: tr.runsAllowed ?? '-',
+        rd: tr.runDifferential ?? 0,
+      });
+    }
+  }
+
+  const hitting = fetched.hitSplits.map(sp => {
+    const tid = String(sp.team?.id || '');
+    const meta = teamMetaMap.get(tid);
+    const std = standingsMap.get(tid) || {};
+    const st = sp.stat || {};
+    return {
+      teamId: tid,
+      abbr: meta?.abbr || (sp.team?.name || '').slice(0, 3).toUpperCase(),
+      name: sp.team?.name || meta?.name || 'Team',
+      lg: meta?.league?.includes('American') ? 'AL' : meta?.league?.includes('National') ? 'NL' : '',
+      w: std.w ?? '-',
+      l: std.l ?? '-',
+      pct: std.pct ?? '-',
+      g: st.gamesPlayed ?? 0,
+      pa: st.plateAppearances ?? 0,
+      ab: st.atBats ?? 0,
+      r: st.runs ?? 0,
+      h: st.hits ?? 0,
+      doubles: st.doubles ?? 0,
+      triples: st.triples ?? 0,
+      hr: st.homeRuns ?? 0,
+      rbi: st.rbi ?? 0,
+      sb: st.stolenBases ?? 0,
+      bb: st.baseOnBalls ?? 0,
+      so: st.strikeOuts ?? 0,
+      avg: st.avg || '.000',
+      obp: st.obp || '.000',
+      slg: st.slg || '.000',
+      ops: st.ops || '.000',
+    };
+  });
+
+  const pitching = fetched.pitSplits.map(sp => {
+    const tid = String(sp.team?.id || '');
+    const meta = teamMetaMap.get(tid);
+    const std = standingsMap.get(tid) || {};
+    const st = sp.stat || {};
+    return {
+      teamId: tid,
+      abbr: meta?.abbr || (sp.team?.name || '').slice(0, 3).toUpperCase(),
+      name: sp.team?.name || meta?.name || 'Team',
+      lg: meta?.league?.includes('American') ? 'AL' : meta?.league?.includes('National') ? 'NL' : '',
+      w: st.wins ?? std.w ?? 0,
+      l: st.losses ?? std.l ?? 0,
+      pct: std.pct ?? '-',
+      era: st.era || '0.00',
+      whip: st.whip || '0.00',
+      g: st.gamesPlayed ?? 0,
+      sv: st.saves ?? 0,
+      ip: st.inningsPitched || '0.0',
+      h: st.hits ?? 0,
+      r: st.runs ?? 0,
+      er: st.earnedRuns ?? 0,
+      hr: st.homeRuns ?? 0,
+      bb: st.baseOnBalls ?? 0,
+      so: st.strikeOuts ?? 0,
+      baa: st.avg || '.000',
+      k9: st.strikeoutsPer9Inn || '0.00',
+    };
+  });
+
+  const payload = { season: fetched.yr, hitting, pitching };
+  appState.statsState.mlbTeamStats[fetched.yr] = payload;
+  return payload;
+}
+
+async function fetchMlbLeaders(season) {
+  if (appState.statsState.mlbLeaders[season]) {
+    return appState.statsState.mlbLeaders[season];
+  }
+  await ensureMlbTeamsLoaded();
+  const teamMetaMap = new Map((appState.statsState.mlbTeams || []).map(t => [String(t.id), t]));
+
+  const cats = [
+    'battingAverage', 'homeRuns', 'runsBattedIn', 'onBasePlusSlugging', 'hits', 'stolenBases',
+    'earnedRunAverage', 'wins', 'strikeouts', 'whip', 'saves', 'inningsPitched',
+  ].join(',');
+
+  const loadForSeason = async (yr) => {
+    const url = `${MLB_STATS_BASE}/stats/leaders?leaderCategories=${cats}&season=${yr}&sportId=1&limit=15&hydrate=team,person`;
+    const res = await safeFetchJson(url, 7000, false, 3600000);
+    return { list: res.data?.leagueLeaders || [], yr };
+  };
+
+  let fetched = await loadForSeason(season);
+  const hasItems = fetched.list.some(c => Array.isArray(c.leaders) && c.leaders.length > 0);
+  if (!hasItems && season >= new Date().getFullYear()) {
+    const fallbackYr = season - 1;
+    const retry = await loadForSeason(fallbackYr);
+    if (retry.list.some(c => Array.isArray(c.leaders) && c.leaders.length > 0)) {
+      appState.statsState.season = fallbackYr;
+      fetched = retry;
+    }
+  }
+
+  const labelMap = {
+    battingAverage: { title: 'Batting Average (AVG)', group: 'hitting' },
+    homeRuns: { title: 'Home Runs (HR)', group: 'hitting' },
+    runsBattedIn: { title: 'Runs Batted In (RBI)', group: 'hitting' },
+    onBasePlusSlugging: { title: 'On-Base + Slugging (OPS)', group: 'hitting' },
+    hits: { title: 'Hits (H)', group: 'hitting' },
+    stolenBases: { title: 'Stolen Bases (SB)', group: 'hitting' },
+    earnedRunAverage: { title: 'Earned Run Average (ERA)', group: 'pitching' },
+    wins: { title: 'Pitching Wins (W)', group: 'pitching' },
+    strikeouts: { title: 'Strikeouts (SO)', group: 'pitching' },
+    whip: { title: 'WHIP', group: 'pitching' },
+    saves: { title: 'Saves (SV)', group: 'pitching' },
+    inningsPitched: { title: 'Innings Pitched (IP)', group: 'pitching' },
+  };
+
+  const categories = fetched.list
+    .filter(c => Array.isArray(c.leaders) && c.leaders.length > 0)
+    .map(c => {
+      const catKey = c.leaderCategory || '';
+      const info = labelMap[catKey] || { title: catKey, group: c.statGroup || 'hitting' };
+      return {
+        key: catKey,
+        title: info.title,
+        group: info.group,
+        leaders: c.leaders.map((l, i) => {
+          const tid = String(l.team?.id || '');
+          const meta = teamMetaMap.get(tid);
+          return {
+            rank: l.rank || i + 1,
+            playerId: String(l.person?.id || ''),
+            playerName: l.person?.fullName || 'Player',
+            teamAbbr: l.team?.abbreviation || meta?.abbr || '',
+            teamName: l.team?.name || meta?.name || '',
+            value: l.value || '-',
+          };
+        }),
+      };
+    });
+
+  const payload = { season: fetched.yr, categories };
+  appState.statsState.mlbLeaders[fetched.yr] = payload;
+  return payload;
+}
+
+async function fetchMlbRoster(teamId, season) {
+  const cacheKey = `${teamId}:${season}`;
+  if (appState.statsState.mlbRosters[cacheKey]) {
+    return appState.statsState.mlbRosters[cacheKey];
+  }
+
+  const fetchRosterWithSeason = async (yr, rosterType = 'active') => {
+    const url = `${MLB_STATS_BASE}/teams/${teamId}/roster?rosterType=${rosterType}&hydrate=person(stats(group=[hitting,pitching],type=[season],season=${yr}))`;
+    const res = await safeFetchJson(url, 7000, false, 3600000);
+    return res.data?.roster || [];
+  };
+
+  let usedSeason = season;
+  let rosterRaw = await fetchRosterWithSeason(usedSeason, 'active');
+  if (rosterRaw.length === 0) {
+    rosterRaw = await fetchRosterWithSeason(usedSeason, '40Man');
+  }
+  const hasAnyStats = rosterRaw.some(r =>
+    (r.person?.stats || []).some(s => Array.isArray(s.splits) && s.splits.length > 0)
+  );
+  if (!hasAnyStats && usedSeason >= new Date().getFullYear()) {
+    const fallbackYr = usedSeason - 1;
+    const retry = await fetchRosterWithSeason(fallbackYr, rosterRaw.length > 0 ? 'active' : '40Man');
+    const retryFinal = retry.length > 0 ? retry : await fetchRosterWithSeason(fallbackYr, '40Man');
+    if (retryFinal.some(r => (r.person?.stats || []).some(s => s.splits?.length > 0))) {
+      usedSeason = fallbackYr;
+      appState.statsState.season = fallbackYr;
+      rosterRaw = retryFinal;
+    }
+  }
+
+  const hitters = [];
+  const pitchers = [];
+
+  for (const entry of rosterRaw) {
+    const p = entry.person || {};
+    const posAbbr = entry.position?.abbreviation || p.primaryPosition?.abbreviation || '';
+    const posType = entry.position?.type || p.primaryPosition?.type || '';
+    const statsArr = p.stats || [];
+    const hitSplit = statsArr.find(s => s.group?.displayName === 'hitting')?.splits?.[0]?.stat || null;
+    const pitSplit = statsArr.find(s => s.group?.displayName === 'pitching')?.splits?.[0]?.stat || null;
+    const bt = `${p.batSide?.code || '-'}/${p.pitchHand?.code || '-'}`;
+
+    if (posType === 'Pitcher' || (pitSplit && !hitSplit)) {
+      pitchers.push({
+        id: String(p.id || ''),
+        name: p.fullName || 'Player',
+        jersey: entry.jerseyNumber || '',
+        pos: posAbbr || 'P',
+        bt,
+        age: p.currentAge ?? '-',
+        w: pitSplit?.wins ?? '-',
+        l: pitSplit?.losses ?? '-',
+        era: pitSplit?.era ?? '-',
+        g: pitSplit?.gamesPlayed ?? '-',
+        gs: pitSplit?.gamesStarted ?? '-',
+        sv: pitSplit?.saves ?? '-',
+        ip: pitSplit?.inningsPitched ?? '-',
+        h: pitSplit?.hits ?? '-',
+        er: pitSplit?.earnedRuns ?? '-',
+        hr: pitSplit?.homeRuns ?? '-',
+        bb: pitSplit?.baseOnBalls ?? '-',
+        so: pitSplit?.strikeOuts ?? '-',
+        whip: pitSplit?.whip ?? '-',
+      });
+    } else {
+      hitters.push({
+        id: String(p.id || ''),
+        name: p.fullName || 'Player',
+        jersey: entry.jerseyNumber || '',
+        pos: posAbbr || 'UTIL',
+        bt,
+        age: p.currentAge ?? '-',
+        g: hitSplit?.gamesPlayed ?? '-',
+        pa: hitSplit?.plateAppearances ?? '-',
+        ab: hitSplit?.atBats ?? '-',
+        r: hitSplit?.runs ?? '-',
+        h: hitSplit?.hits ?? '-',
+        doubles: hitSplit?.doubles ?? '-',
+        hr: hitSplit?.homeRuns ?? '-',
+        rbi: hitSplit?.rbi ?? '-',
+        bb: hitSplit?.baseOnBalls ?? '-',
+        so: hitSplit?.strikeOuts ?? '-',
+        sb: hitSplit?.stolenBases ?? '-',
+        avg: hitSplit?.avg ?? '-',
+        obp: hitSplit?.obp ?? '-',
+        slg: hitSplit?.slg ?? '-',
+        ops: hitSplit?.ops ?? '-',
+      });
+    }
+  }
+
+  const payload = { season: usedSeason, hitters, pitchers };
+  appState.statsState.mlbRosters[cacheKey] = payload;
+  appState.statsState.mlbRosters[`${teamId}:${usedSeason}`] = payload;
+  return payload;
+}
+
+async function fetchEspnLeagueLeaders(sport) {
+  if (appState.statsState.espnLeaders[sport]) {
+    return appState.statsState.espnLeaders[sport];
+  }
+  const path = LEAGUE_META[sport]?.path;
+  let categories = [];
+
+  if (path) {
+    const res = await safeFetchJson(`https://site.api.espn.com/apis/site/v2/sports/${path}/leaders`, 6500, false, 1800000);
+    const rawCats = res.data?.leaders?.categories || res.data?.leaders || [];
+    if (Array.isArray(rawCats)) {
+      categories = rawCats
+        .filter(c => Array.isArray(c.leaders) && c.leaders.length > 0)
+        .map(c => ({
+          key: c.name || c.abbreviation || c.displayName || 'stat',
+          title: c.displayName || c.shortDisplayName || c.name || 'Leaders',
+          leaders: c.leaders.slice(0, 15).map((l, idx) => ({
+            rank: idx + 1,
+            playerId: String(l.athlete?.id || ''),
+            playerName: l.athlete?.displayName || l.athlete?.shortName || 'Player',
+            pos: l.athlete?.position?.abbreviation || '',
+            teamAbbr: l.team?.abbreviation || l.athlete?.team?.abbreviation || '',
+            value: l.displayValue ?? l.value ?? '-',
+          })),
+        }));
+    }
+  }
+
+  // Fallback: synthesize game leaders from loaded live/recent games if ESPN league leaders endpoint is off-season empty
+  if (categories.length === 0) {
+    const catMap = new Map();
+    for (const g of appState.games) {
+      if (g.sport !== sport) continue;
+      for (const l of (g.leaders || [])) {
+        const match = String(l.player || '').match(/^(.+?)\s*\(([A-Z0-9]+)\)/);
+        const playerName = match ? match[1].trim() : l.player;
+        const teamAbbr = match ? match[2].trim() : '';
+        const catTitle = l.cat || 'Matchup Leaders';
+        if (!catMap.has(catTitle)) catMap.set(catTitle, []);
+        const list = catMap.get(catTitle);
+        if (!list.some(x => x.playerName === playerName)) {
+          list.push({ rank: list.length + 1, playerId: '', playerName, pos: '', teamAbbr, value: l.stat || '-' });
+        }
+      }
+    }
+    categories = Array.from(catMap.entries()).map(([title, leaders]) => ({ key: title, title, leaders: leaders.slice(0, 10) }));
+  }
+
+  appState.statsState.espnLeaders[sport] = categories;
+  return categories;
+}
+
+async function fetchEspnTeamRosterAndStats(sport, teamId) {
+  const key = `${sport}:${teamId}`;
+  if (appState.statsState.espnRosters[key]) {
+    return appState.statsState.espnRosters[key];
+  }
+  const path = LEAGUE_META[sport]?.path;
+  if (!path || !teamId) return { athletes: [], teamStats: [] };
+
+  const [rosterRes, statsRes] = await Promise.all([
+    safeFetchJson(`https://site.api.espn.com/apis/site/v2/sports/${path}/teams/${teamId}/roster`, 6500, false, 3600000),
+    safeFetchJson(`https://site.api.espn.com/apis/site/v2/sports/${path}/teams/${teamId}/statistics`, 6500, false, 3600000),
+  ]);
+
+  const athletes = [];
+  const rawGroups = rosterRes.data?.athletes || [];
+  for (const grp of rawGroups) {
+    const items = Array.isArray(grp.items) ? grp.items : (grp.id ? [grp] : []);
+    const unitName = grp.position || grp.displayName || '';
+    for (const a of items) {
+      athletes.push({
+        id: String(a.id || ''),
+        jersey: a.jersey || '-',
+        name: a.fullName || a.displayName || 'Player',
+        pos: a.position?.abbreviation || '-',
+        unit: unitName || a.position?.parent?.name || 'Roster',
+        age: a.age ?? '-',
+        ht: a.displayHeight || '-',
+        wt: a.displayWeight || '-',
+        exp: a.experience?.years !== undefined ? (a.experience.years === 0 ? 'R' : `${a.experience.years}y`) : (a.experience?.displayValue || '-'),
+        status: a.status?.name || 'Active',
+      });
+    }
+  }
+
+  const teamStats = [];
+  const statCats = statsRes.data?.results?.stats?.categories || statsRes.data?.splits?.categories || [];
+  if (Array.isArray(statCats)) {
+    for (const cat of statCats.slice(0, 3)) {
+      for (const st of (cat.stats || []).slice(0, 6)) {
+        teamStats.push({
+          label: st.shortDisplayName || st.displayName || st.name,
+          value: st.displayValue ?? '-',
+          rank: st.rankDisplayValue || '',
+        });
+      }
+    }
+  }
+
+  const payload = { athletes, teamStats };
+  appState.statsState.espnRosters[key] = payload;
+  return payload;
+}
+
+async function renderStatsView() {
+  const container = document.getElementById('statsContentContainer');
+  if (!container) return;
+
+  const visibleSports = getVisibleSports();
+  if (visibleSports.length === 0) {
+    updateStatsToolbarControls('NFL');
+    container.innerHTML = `
+      <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-10 text-center space-y-3">
+        <p class="text-sm font-bold text-white">All Sports Are Currently Hidden</p>
+        <p class="text-xs text-slate-400">Unhide at least one sport in Settings to browse stats tables, leaders, and rosters.</p>
+        <button type="button" onclick="switchMainView('settings', 'order')" class="px-4 py-2 rounded-lg bg-white text-slate-950 text-xs font-bold hover:bg-slate-200 transition">Open Settings</button>
+      </div>
+    `;
+    return;
+  }
+
+  const sport = visibleSports.includes(appState.statsSport) ? appState.statsSport : visibleSports[0];
+  appState.statsSport = sport;
+  updateStatsToolbarControls(sport);
+
+  const subView = appState.statsState.subView;
+  const query = appState.statsState.searchQuery;
+
+  const renderLoading = (msg) => {
+    container.innerHTML = `
+      <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-6 space-y-3">
+        <p class="text-xs font-mono text-slate-400">${escapeHtml(msg)}</p>
+        <div class="h-8 bg-[#171f30] rounded animate-pulse"></div>
+        <div class="h-8 bg-[#171f30] rounded animate-pulse"></div>
+        <div class="h-8 bg-[#171f30] rounded animate-pulse"></div>
+      </div>
+    `;
+  };
+
+  if (sport === 'MLB') {
+    if (subView === 'team') {
+      const season = appState.statsState.season;
+      if (!appState.statsState.mlbTeamStats[season]) renderLoading(`Loading MLB ${season} Baseball-Reference team tables...`);
+      const data = await fetchMlbTeamStats(season);
+      updateStatsToolbarControls('MLB');
+      const isHit = appState.statsState.mlbGroup === 'hitting';
+      const rawRows = isHit ? data.hitting : data.pitching;
+      const filteredRows = query
+        ? rawRows.filter(r => `${r.name} ${r.abbr} ${r.lg}`.toLowerCase().includes(query))
+        : rawRows;
+
+      if (filteredRows.length === 0) {
+        container.innerHTML = `<div class="bg-[#101520] border border-[#1e2738] rounded-xl p-8 text-center text-xs text-slate-400">No MLB team stats matched for ${data.season}. Try switching season or clearing filter.</div>`;
+        return;
+      }
+
+      const tableKey = isHit ? 'mlbTeamHitting' : 'mlbTeamPitching';
+      const sorted = sortStatsRows(filteredRows, tableKey, isHit ? 'ops' : 'era', isHit ? 'desc' : 'asc');
+
+      container.innerHTML = `
+        <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+          <div class="px-4 py-2.5 bg-[#0d121c] border-b border-[#1e2738] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span class="font-bold text-white">MLB ${data.season} Team ${isHit ? 'Standard Batting' : 'Standard Pitching'}</span>
+            <span class="font-mono text-[11px] text-slate-400">Click any column header to sort · Click a team to inspect roster</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left font-mono text-xs tabular-nums border-collapse">
+              <thead>
+                <tr class="bg-[#0c1018] border-b border-[#1e2738] text-[11px]">
+                  <th class="py-2 px-3 text-slate-500">#</th>
+                  ${renderSortableTh(tableKey, 'name', 'Tm', 'left', isHit ? 'ops' : 'era', 'asc', 'Team')}
+                  ${renderSortableTh(tableKey, 'lg', 'Lg', 'left', isHit ? 'ops' : 'era', 'asc', 'League')}
+                  ${renderSortableTh(tableKey, 'w', 'W', 'right', isHit ? 'ops' : 'era', 'desc')}
+                  ${renderSortableTh(tableKey, 'l', 'L', 'right', isHit ? 'ops' : 'era', 'asc')}
+                  ${isHit ? `
+                    ${renderSortableTh(tableKey, 'g', 'G', 'right', 'ops', 'desc')}
+                    ${renderSortableTh(tableKey, 'pa', 'PA', 'right', 'ops', 'desc')}
+                    ${renderSortableTh(tableKey, 'r', 'R', 'right', 'ops', 'desc')}
+                    ${renderSortableTh(tableKey, 'h', 'H', 'right', 'ops', 'desc')}
+                    ${renderSortableTh(tableKey, 'doubles', '2B', 'right', 'ops', 'desc')}
+                    ${renderSortableTh(tableKey, 'hr', 'HR', 'right', 'ops', 'desc')}
+                    ${renderSortableTh(tableKey, 'rbi', 'RBI', 'right', 'ops', 'desc')}
+                    ${renderSortableTh(tableKey, 'sb', 'SB', 'right', 'ops', 'desc')}
+                    ${renderSortableTh(tableKey, 'bb', 'BB', 'right', 'ops', 'desc')}
+                    ${renderSortableTh(tableKey, 'so', 'SO', 'right', 'ops', 'asc')}
+                    ${renderSortableTh(tableKey, 'avg', 'BA', 'right', 'ops', 'desc', 'Batting Average')}
+                    ${renderSortableTh(tableKey, 'obp', 'OBP', 'right', 'ops', 'desc', 'On-Base Percentage')}
+                    ${renderSortableTh(tableKey, 'slg', 'SLG', 'right', 'ops', 'desc', 'Slugging Percentage')}
+                    ${renderSortableTh(tableKey, 'ops', 'OPS', 'right', 'ops', 'desc', 'On-Base Plus Slugging')}
+                  ` : `
+                    ${renderSortableTh(tableKey, 'era', 'ERA', 'right', 'era', 'asc', 'Earned Run Average')}
+                    ${renderSortableTh(tableKey, 'whip', 'WHIP', 'right', 'era', 'asc', 'Walks + Hits per Inning Pitched')}
+                    ${renderSortableTh(tableKey, 'sv', 'SV', 'right', 'era', 'desc')}
+                    ${renderSortableTh(tableKey, 'ip', 'IP', 'right', 'era', 'desc')}
+                    ${renderSortableTh(tableKey, 'h', 'H', 'right', 'era', 'asc')}
+                    ${renderSortableTh(tableKey, 'er', 'ER', 'right', 'era', 'asc')}
+                    ${renderSortableTh(tableKey, 'hr', 'HR', 'right', 'era', 'asc')}
+                    ${renderSortableTh(tableKey, 'bb', 'BB', 'right', 'era', 'asc')}
+                    ${renderSortableTh(tableKey, 'so', 'SO', 'right', 'era', 'desc')}
+                    ${renderSortableTh(tableKey, 'k9', 'SO9', 'right', 'era', 'desc', 'Strikeouts per 9 IP')}
+                    ${renderSortableTh(tableKey, 'baa', 'BAA', 'right', 'era', 'asc', 'Opponent Batting Average')}
+                  `}
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[#182030]">
+                ${sorted.map((r, i) => `
+                  <tr onclick="jumpToTeamRoster('MLB', '${escapeAttr(r.teamId)}')" class="cursor-pointer hover:bg-[#141b29] transition">
+                    <td class="py-2 px-3 text-slate-500">${i + 1}</td>
+                    <td class="py-2 px-2.5 font-sans font-bold text-white flex items-center gap-2 whitespace-nowrap">
+                      ${renderTeamLogo('MLB', { abbr: r.abbr }, 'w-5 h-5')}
+                      <span>${escapeHtml(r.name)}</span>
+                    </td>
+                    <td class="py-2 px-2.5 text-slate-400">${escapeHtml(r.lg)}</td>
+                    <td class="py-2 px-2.5 text-right text-slate-200">${r.w}</td>
+                    <td class="py-2 px-2.5 text-right text-slate-300">${r.l}</td>
+                    ${isHit ? `
+                      <td class="py-2 px-2.5 text-right text-slate-300">${r.g}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${r.pa}</td>
+                      <td class="py-2 px-2.5 text-right text-white font-semibold">${r.r}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${r.h}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${r.doubles}</td>
+                      <td class="py-2 px-2.5 text-right text-emerald-400 font-semibold">${r.hr}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${r.rbi}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${r.sb}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${r.bb}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-400">${r.so}</td>
+                      <td class="py-2 px-2.5 text-right text-white font-semibold">${escapeHtml(r.avg)}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${escapeHtml(r.obp)}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${escapeHtml(r.slg)}</td>
+                      <td class="py-2 px-2.5 text-right text-emerald-400 font-bold">${escapeHtml(r.ops)}</td>
+                    ` : `
+                      <td class="py-2 px-2.5 text-right text-emerald-400 font-bold">${escapeHtml(r.era)}</td>
+                      <td class="py-2 px-2.5 text-right text-white font-semibold">${escapeHtml(r.whip)}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${r.sv}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${escapeHtml(r.ip)}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${r.h}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${r.er}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${r.hr}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${r.bb}</td>
+                      <td class="py-2 px-2.5 text-right text-white font-semibold">${r.so}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${escapeHtml(r.k9)}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${escapeHtml(r.baa)}</td>
+                    `}
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (subView === 'leaders') {
+      const season = appState.statsState.season;
+      if (!appState.statsState.mlbLeaders[season]) renderLoading(`Loading MLB ${season} League Leaders...`);
+      const data = await fetchMlbLeaders(season);
+      updateStatsToolbarControls('MLB');
+
+      const group = appState.statsState.mlbGroup;
+      const cats = data.categories.filter(c => c.group === group);
+      const filteredCats = cats.map(c => ({
+        ...c,
+        leaders: query
+          ? c.leaders.filter(l => `${l.playerName} ${l.teamAbbr} ${l.teamName}`.toLowerCase().includes(query))
+          : c.leaders,
+      })).filter(c => c.leaders.length > 0);
+
+      if (filteredCats.length === 0) {
+        container.innerHTML = `<div class="bg-[#101520] border border-[#1e2738] rounded-xl p-8 text-center text-xs text-slate-400">No MLB ${group} leaders matched for ${data.season}.</div>`;
+        return;
+      }
+
+      container.innerHTML = `
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          ${filteredCats.map(cat => `
+            <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+              <div class="px-4 py-2.5 bg-[#0d121c] border-b border-[#1e2738] flex items-center justify-between">
+                <h3 class="text-xs font-bold text-white">${escapeHtml(cat.title)}</h3>
+                <span class="text-[11px] font-mono text-slate-400">${data.season}</span>
+              </div>
+              <table class="w-full text-left font-mono text-xs tabular-nums">
+                <tbody class="divide-y divide-[#182030]">
+                  ${cat.leaders.slice(0, 10).map(l => `
+                    <tr onclick="openPlayerReference('MLB', '${escapeAttr(l.playerId)}', '${escapeAttr(l.playerName)}', '${escapeAttr(l.teamAbbr)}')" class="cursor-pointer hover:bg-[#141b29] transition">
+                      <td class="py-2 pl-3 pr-1.5 text-slate-500 w-7">${l.rank}</td>
+                      <td class="py-2 px-1.5 font-sans font-semibold text-white truncate max-w-[170px]">${escapeHtml(l.playerName)}</td>
+                      <td class="py-2 px-1.5 text-slate-400 w-10">${escapeHtml(l.teamAbbr)}</td>
+                      <td class="py-2 pr-3 pl-1.5 text-right font-bold text-emerald-400">${escapeHtml(l.value)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          `).join('')}
+        </div>
+      `;
+      return;
+    }
+
+    if (subView === 'roster') {
+      await ensureMlbTeamsLoaded();
+      updateStatsToolbarControls('MLB');
+      const teamId = appState.statsState.selectedTeamId;
+      const season = appState.statsState.season;
+      if (!teamId) {
+        container.innerHTML = `<div class="bg-[#101520] border border-[#1e2738] rounded-xl p-8 text-center text-xs text-slate-400">Select an MLB team above to view batting and pitching roster tables.</div>`;
+        return;
+      }
+      if (!appState.statsState.mlbRosters[`${teamId}:${season}`]) {
+        renderLoading(`Loading MLB team roster & ${season} batting/pitching splits...`);
+      }
+      const data = await fetchMlbRoster(teamId, season);
+      updateStatsToolbarControls('MLB');
+
+      const teamObj = (appState.statsState.mlbTeams || []).find(t => String(t.id) === String(teamId));
+      const filterFn = (p) => !query || `${p.name} ${p.pos} ${p.jersey}`.toLowerCase().includes(query);
+      const hitters = sortStatsRows(data.hitters.filter(filterFn), 'mlbRosterHit', 'ops', 'desc');
+      const pitchers = sortStatsRows(data.pitchers.filter(filterFn), 'mlbRosterPit', 'era', 'asc');
+
+      container.innerHTML = `
+        <div class="space-y-5">
+          <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              ${renderTeamLogo('MLB', { abbr: teamObj?.abbr || 'MLB' }, 'w-10 h-10')}
+              <div>
+                <h3 class="text-base font-bold text-white">${escapeHtml(teamObj?.name || 'MLB Team')} · ${data.season} Roster Stats</h3>
+                <p class="text-xs font-mono text-slate-400">${escapeHtml(teamObj?.league || '')}${teamObj?.division ? ' · ' + escapeHtml(teamObj.division) : ''} · Click any player for career &amp; year-by-year splits</p>
+              </div>
+            </div>
+            <span class="text-xs font-mono text-slate-400 tabular-nums">${hitters.length} Hitters · ${pitchers.length} Pitchers</span>
+          </div>
+
+          <!-- Team Batting Table -->
+          <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+            <div class="px-4 py-2.5 bg-[#0d121c] border-b border-[#1e2738] flex items-center justify-between text-xs">
+              <span class="font-bold text-white">Team Batting (${data.season})</span>
+              <span class="font-mono text-[11px] text-slate-400">Baseball-Reference Standard Batting</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left font-mono text-xs tabular-nums border-collapse">
+                <thead>
+                  <tr class="bg-[#0c1018] border-b border-[#1e2738] text-[11px]">
+                    ${renderSortableTh('mlbRosterHit', 'pos', 'Pos', 'left', 'ops', 'desc')}
+                    ${renderSortableTh('mlbRosterHit', 'name', 'Player', 'left', 'ops', 'asc')}
+                    ${renderSortableTh('mlbRosterHit', 'bt', 'B/T', 'left', 'ops', 'asc')}
+                    ${renderSortableTh('mlbRosterHit', 'age', 'Age', 'right', 'ops', 'desc')}
+                    ${renderSortableTh('mlbRosterHit', 'g', 'G', 'right', 'ops', 'desc')}
+                    ${renderSortableTh('mlbRosterHit', 'pa', 'PA', 'right', 'ops', 'desc')}
+                    ${renderSortableTh('mlbRosterHit', 'ab', 'AB', 'right', 'ops', 'desc')}
+                    ${renderSortableTh('mlbRosterHit', 'r', 'R', 'right', 'ops', 'desc')}
+                    ${renderSortableTh('mlbRosterHit', 'h', 'H', 'right', 'ops', 'desc')}
+                    ${renderSortableTh('mlbRosterHit', 'doubles', '2B', 'right', 'ops', 'desc')}
+                    ${renderSortableTh('mlbRosterHit', 'hr', 'HR', 'right', 'ops', 'desc')}
+                    ${renderSortableTh('mlbRosterHit', 'rbi', 'RBI', 'right', 'ops', 'desc')}
+                    ${renderSortableTh('mlbRosterHit', 'sb', 'SB', 'right', 'ops', 'desc')}
+                    ${renderSortableTh('mlbRosterHit', 'bb', 'BB', 'right', 'ops', 'desc')}
+                    ${renderSortableTh('mlbRosterHit', 'so', 'SO', 'right', 'ops', 'asc')}
+                    ${renderSortableTh('mlbRosterHit', 'avg', 'BA', 'right', 'ops', 'desc')}
+                    ${renderSortableTh('mlbRosterHit', 'obp', 'OBP', 'right', 'ops', 'desc')}
+                    ${renderSortableTh('mlbRosterHit', 'slg', 'SLG', 'right', 'ops', 'desc')}
+                    ${renderSortableTh('mlbRosterHit', 'ops', 'OPS', 'right', 'ops', 'desc')}
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[#182030]">
+                  ${hitters.length === 0 ? `<tr><td colspan="19" class="py-6 text-center text-slate-400 font-sans">No batters match filter.</td></tr>` : hitters.map(p => `
+                    <tr onclick="openPlayerReference('MLB', '${escapeAttr(p.id)}', '${escapeAttr(p.name)}', '${escapeAttr(teamObj?.abbr || '')}')" class="cursor-pointer hover:bg-[#141b29] transition">
+                      <td class="py-2 px-2.5 text-slate-400 font-semibold">${escapeHtml(p.pos)}</td>
+                      <td class="py-2 px-2.5 font-sans font-bold text-white whitespace-nowrap">${escapeHtml(p.name)} <span class="text-[11px] font-mono text-slate-500">${p.jersey ? '#' + escapeHtml(p.jersey) : ''}</span></td>
+                      <td class="py-2 px-2.5 text-slate-400">${escapeHtml(p.bt)}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${p.age}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${p.g}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${p.pa}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${p.ab}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${p.r}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${p.h}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${p.doubles}</td>
+                      <td class="py-2 px-2.5 text-right text-emerald-400 font-semibold">${p.hr}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${p.rbi}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${p.sb}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${p.bb}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-400">${p.so}</td>
+                      <td class="py-2 px-2.5 text-right text-white font-semibold">${escapeHtml(p.avg)}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${escapeHtml(p.obp)}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${escapeHtml(p.slg)}</td>
+                      <td class="py-2 px-2.5 text-right text-emerald-400 font-bold">${escapeHtml(p.ops)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Team Pitching Table -->
+          <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+            <div class="px-4 py-2.5 bg-[#0d121c] border-b border-[#1e2738] flex items-center justify-between text-xs">
+              <span class="font-bold text-white">Team Pitching (${data.season})</span>
+              <span class="font-mono text-[11px] text-slate-400">Baseball-Reference Standard Pitching</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left font-mono text-xs tabular-nums border-collapse">
+                <thead>
+                  <tr class="bg-[#0c1018] border-b border-[#1e2738] text-[11px]">
+                    ${renderSortableTh('mlbRosterPit', 'pos', 'Pos', 'left', 'era', 'asc')}
+                    ${renderSortableTh('mlbRosterPit', 'name', 'Player', 'left', 'era', 'asc')}
+                    ${renderSortableTh('mlbRosterPit', 'bt', 'B/T', 'left', 'era', 'asc')}
+                    ${renderSortableTh('mlbRosterPit', 'age', 'Age', 'right', 'era', 'desc')}
+                    ${renderSortableTh('mlbRosterPit', 'w', 'W', 'right', 'era', 'desc')}
+                    ${renderSortableTh('mlbRosterPit', 'l', 'L', 'right', 'era', 'asc')}
+                    ${renderSortableTh('mlbRosterPit', 'era', 'ERA', 'right', 'era', 'asc')}
+                    ${renderSortableTh('mlbRosterPit', 'g', 'G', 'right', 'era', 'desc')}
+                    ${renderSortableTh('mlbRosterPit', 'gs', 'GS', 'right', 'era', 'desc')}
+                    ${renderSortableTh('mlbRosterPit', 'sv', 'SV', 'right', 'era', 'desc')}
+                    ${renderSortableTh('mlbRosterPit', 'ip', 'IP', 'right', 'era', 'desc')}
+                    ${renderSortableTh('mlbRosterPit', 'h', 'H', 'right', 'era', 'asc')}
+                    ${renderSortableTh('mlbRosterPit', 'er', 'ER', 'right', 'era', 'asc')}
+                    ${renderSortableTh('mlbRosterPit', 'hr', 'HR', 'right', 'era', 'asc')}
+                    ${renderSortableTh('mlbRosterPit', 'bb', 'BB', 'right', 'era', 'asc')}
+                    ${renderSortableTh('mlbRosterPit', 'so', 'SO', 'right', 'era', 'desc')}
+                    ${renderSortableTh('mlbRosterPit', 'whip', 'WHIP', 'right', 'era', 'asc')}
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[#182030]">
+                  ${pitchers.length === 0 ? `<tr><td colspan="17" class="py-6 text-center text-slate-400 font-sans">No pitchers match filter.</td></tr>` : pitchers.map(p => `
+                    <tr onclick="openPlayerReference('MLB', '${escapeAttr(p.id)}', '${escapeAttr(p.name)}', '${escapeAttr(teamObj?.abbr || '')}')" class="cursor-pointer hover:bg-[#141b29] transition">
+                      <td class="py-2 px-2.5 text-slate-400 font-semibold">${escapeHtml(p.pos)}</td>
+                      <td class="py-2 px-2.5 font-sans font-bold text-white whitespace-nowrap">${escapeHtml(p.name)} <span class="text-[11px] font-mono text-slate-500">${p.jersey ? '#' + escapeHtml(p.jersey) : ''}</span></td>
+                      <td class="py-2 px-2.5 text-slate-400">${escapeHtml(p.bt)}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${p.age}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${p.w}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${p.l}</td>
+                      <td class="py-2 px-2.5 text-right text-emerald-400 font-bold">${escapeHtml(p.era)}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${p.g}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${p.gs}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${p.sv}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${escapeHtml(p.ip)}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${p.h}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${p.er}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${p.hr}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${p.bb}</td>
+                      <td class="py-2 px-2.5 text-right text-white font-semibold">${p.so}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200 font-semibold">${escapeHtml(p.whip)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+      return;
+    }
+  }
+
+  // Non-MLB Leagues (NFL, NBA, NHL, NCAAF, NCAAM, EPL)
+  if (subView === 'team') {
+    const divisions = appState.standingsTables[sport] || [];
+    const teamRows = [];
+    for (const div of divisions) {
+      for (const r of div.rows) {
+        const parts = String(r.record || '0-0').split('-').map(n => parseInt(n, 10) || 0);
+        const w = parts[0] || 0;
+        const l = parts[1] || 0;
+        const pctOrPts = (sport === 'NHL' || sport === 'EPL') && r.pts !== null ? r.pts : r.winPct;
+        teamRows.push({
+          id: r.id,
+          abbr: r.abbr,
+          name: r.name,
+          logo: r.logo,
+          div: div.title,
+          w,
+          l,
+          record: r.record,
+          metric: pctOrPts,
+          ppg: r.ppg,
+          papg: r.papg,
+          diff: r.diff,
+          streak: r.streak,
+          l10: r.l10 || '-',
+        });
+      }
+    }
+
+    const filtered = query
+      ? teamRows.filter(r => `${r.name} ${r.abbr} ${r.div}`.toLowerCase().includes(query))
+      : teamRows;
+
+    if (filtered.length === 0) {
+      container.innerHTML = `<div class="bg-[#101520] border border-[#1e2738] rounded-xl p-8 text-center text-xs text-slate-400">No ${sport} team stats synced yet. Click Sync on Scores to load live standings &amp; team metrics.</div>`;
+      return;
+    }
+
+    const tableKey = `espnTeam_${sport}`;
+    const sorted = sortStatsRows(filtered, tableKey, 'metric', 'desc');
+    const metricLabel = sport === 'NHL' || sport === 'EPL' ? 'PTS' : 'PCT';
+    const ppgLabel = sport === 'NHL' || sport === 'EPL' ? 'GF/G' : 'PPG';
+    const papgLabel = sport === 'NHL' || sport === 'EPL' ? 'GA/G' : 'PAPG';
+
+    container.innerHTML = `
+      <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+        <div class="px-4 py-2.5 bg-[#0d121c] border-b border-[#1e2738] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span class="font-bold text-white">${sport} League Team Comparison</span>
+          <span class="font-mono text-[11px] text-slate-400">Click any column header to sort · Click a team to open roster</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left font-mono text-xs tabular-nums border-collapse">
+            <thead>
+              <tr class="bg-[#0c1018] border-b border-[#1e2738] text-[11px]">
+                <th class="py-2 px-3 text-slate-500">#</th>
+                ${renderSortableTh(tableKey, 'name', 'Team', 'left', 'metric', 'asc')}
+                ${renderSortableTh(tableKey, 'div', 'Conf / Div', 'left', 'metric', 'asc')}
+                ${renderSortableTh(tableKey, 'w', 'W', 'right', 'metric', 'desc')}
+                ${renderSortableTh(tableKey, 'l', 'L', 'right', 'metric', 'asc')}
+                ${renderSortableTh(tableKey, 'record', 'W-L', 'right', 'metric', 'desc')}
+                ${renderSortableTh(tableKey, 'metric', metricLabel, 'right', 'metric', 'desc')}
+                ${renderSortableTh(tableKey, 'ppg', ppgLabel, 'right', 'metric', 'desc')}
+                ${renderSortableTh(tableKey, 'papg', papgLabel, 'right', 'metric', 'asc')}
+                ${renderSortableTh(tableKey, 'diff', 'DIFF', 'right', 'metric', 'desc')}
+                ${renderSortableTh(tableKey, 'l10', 'L10', 'right', 'metric', 'desc')}
+                ${renderSortableTh(tableKey, 'streak', 'STRK', 'right', 'metric', 'desc')}
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-[#182030]">
+              ${sorted.map((r, i) => `
+                <tr onclick="jumpToTeamRoster('${sport}', '${escapeAttr(r.id)}')" class="cursor-pointer hover:bg-[#141b29] transition">
+                  <td class="py-2 px-3 text-slate-500">${i + 1}</td>
+                  <td class="py-2 px-2.5 font-sans font-bold text-white flex items-center gap-2 whitespace-nowrap">
+                    ${renderTeamLogo(sport, { abbr: r.abbr, logo: r.logo, id: r.id }, 'w-5 h-5')}
+                    <span>${escapeHtml(r.name)}</span>
+                  </td>
+                  <td class="py-2 px-2.5 text-slate-400 truncate max-w-[180px]">${escapeHtml(r.div)}</td>
+                  <td class="py-2 px-2.5 text-right text-slate-200">${r.w}</td>
+                  <td class="py-2 px-2.5 text-right text-slate-300">${r.l}</td>
+                  <td class="py-2 px-2.5 text-right text-slate-200 font-semibold">${escapeHtml(r.record)}</td>
+                  <td class="py-2 px-2.5 text-right text-white font-bold">${escapeHtml(r.metric)}</td>
+                  <td class="py-2 px-2.5 text-right text-slate-200">${escapeHtml(r.ppg)}</td>
+                  <td class="py-2 px-2.5 text-right text-slate-300">${escapeHtml(r.papg)}</td>
+                  <td class="py-2 px-2.5 text-right font-bold ${String(r.diff).startsWith('+') ? 'text-emerald-400' : String(r.diff).startsWith('-') ? 'text-rose-400' : 'text-slate-300'}">${escapeHtml(r.diff)}</td>
+                  <td class="py-2 px-2.5 text-right text-slate-400">${escapeHtml(r.l10)}</td>
+                  <td class="py-2 px-2.5 text-right font-semibold ${String(r.streak).startsWith('W') ? 'text-emerald-400' : 'text-slate-400'}">${escapeHtml(r.streak)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  if (subView === 'leaders') {
+    if (!appState.statsState.espnLeaders[sport]) renderLoading(`Loading ${sport} league leaders...`);
+    const cats = await fetchEspnLeagueLeaders(sport);
+    const filteredCats = cats.map(c => ({
+      ...c,
+      leaders: query
+        ? c.leaders.filter(l => `${l.playerName} ${l.teamAbbr} ${l.pos}`.toLowerCase().includes(query))
+        : c.leaders,
+    })).filter(c => c.leaders.length > 0);
+
+    if (filteredCats.length === 0) {
+      container.innerHTML = `<div class="bg-[#101520] border border-[#1e2738] rounded-xl p-8 text-center text-xs text-slate-400">No ${sport} league leaders available for this filter right now.</div>`;
+      return;
+    }
+
+    container.innerHTML = `
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        ${filteredCats.map(cat => `
+          <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+            <div class="px-4 py-2.5 bg-[#0d121c] border-b border-[#1e2738] flex items-center justify-between">
+              <h3 class="text-xs font-bold text-white">${escapeHtml(cat.title)}</h3>
+              <span class="text-[11px] font-mono text-slate-400">${sport}</span>
+            </div>
+            <table class="w-full text-left font-mono text-xs tabular-nums">
+              <tbody class="divide-y divide-[#182030]">
+                ${cat.leaders.slice(0, 10).map(l => `
+                  <tr ${l.playerId ? `onclick="openPlayerReference('${sport}', '${escapeAttr(l.playerId)}', '${escapeAttr(l.playerName)}', '${escapeAttr(l.teamAbbr)}')"` : ''} class="${l.playerId ? 'cursor-pointer hover:bg-[#141b29]' : ''} transition">
+                    <td class="py-2 pl-3 pr-1.5 text-slate-500 w-7">${l.rank}</td>
+                    <td class="py-2 px-1.5 font-sans font-semibold text-white truncate max-w-[170px]">${escapeHtml(l.playerName)} ${l.pos ? `<span class="text-[10px] font-mono text-slate-400">${escapeHtml(l.pos)}</span>` : ''}</td>
+                    <td class="py-2 px-1.5 text-slate-400 w-12">${escapeHtml(l.teamAbbr)}</td>
+                    <td class="py-2 pr-3 pl-1.5 text-right font-bold text-emerald-400">${escapeHtml(l.value)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `).join('')}
+      </div>
+    `;
+    return;
+  }
+
+  if (subView === 'roster') {
+    const teamId = appState.statsState.selectedTeamId;
+    if (!teamId) {
+      container.innerHTML = `<div class="bg-[#101520] border border-[#1e2738] rounded-xl p-8 text-center text-xs text-slate-400">Select a team above to view its active roster.</div>`;
+      return;
+    }
+    if (!appState.statsState.espnRosters[`${sport}:${teamId}`]) {
+      renderLoading(`Loading ${sport} team roster and season splits...`);
+    }
+    const { athletes, teamStats } = await fetchEspnTeamRosterAndStats(sport, teamId);
+    const teamMeta = (TEAM_DIRECTORY[sport] || []).find(t => String(t.espnId) === String(teamId));
+    const filtered = query
+      ? athletes.filter(a => `${a.name} ${a.pos} ${a.unit} ${a.jersey}`.toLowerCase().includes(query))
+      : athletes;
+
+    const tableKey = `espnRoster_${sport}`;
+    const sorted = sortStatsRows(filtered, tableKey, 'name', 'asc');
+
+    container.innerHTML = `
+      <div class="space-y-4">
+        <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            ${renderTeamLogo(sport, { abbr: teamMeta?.abbr || sport, id: teamId, logo: teamMeta?.logo || '' }, 'w-10 h-10')}
+            <div>
+              <h3 class="text-base font-bold text-white">${escapeHtml(teamMeta?.name || 'Team Roster')}</h3>
+              <p class="text-xs font-mono text-slate-400">${sport} Active Roster · Click any player to open career &amp; season stats</p>
+            </div>
+          </div>
+          <span class="text-xs font-mono text-slate-400 tabular-nums">${sorted.length} players</span>
+        </div>
+
+        ${teamStats.length > 0 ? `
+          <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
+            ${teamStats.slice(0, 6).map(ts => `
+              <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-3">
+                <p class="text-[11px] text-slate-400 truncate">${escapeHtml(ts.label)}</p>
+                <p class="text-base font-mono font-bold text-white tabular-nums mt-0.5">${escapeHtml(ts.value)}</p>
+                ${ts.rank ? `<p class="text-[10px] font-mono text-emerald-400">${escapeHtml(ts.rank)}</p>` : ''}
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+
+        <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left font-mono text-xs tabular-nums border-collapse">
+              <thead>
+                <tr class="bg-[#0c1018] border-b border-[#1e2738] text-[11px]">
+                  ${renderSortableTh(tableKey, 'jersey', '#', 'left', 'name', 'asc')}
+                  ${renderSortableTh(tableKey, 'name', 'Player', 'left', 'name', 'asc')}
+                  ${renderSortableTh(tableKey, 'pos', 'Pos', 'left', 'name', 'asc')}
+                  ${renderSortableTh(tableKey, 'unit', 'Unit', 'left', 'name', 'asc')}
+                  ${renderSortableTh(tableKey, 'age', 'Age', 'right', 'name', 'desc')}
+                  ${renderSortableTh(tableKey, 'ht', 'HT', 'right', 'name', 'desc')}
+                  ${renderSortableTh(tableKey, 'wt', 'WT', 'right', 'name', 'desc')}
+                  ${renderSortableTh(tableKey, 'exp', 'Exp', 'right', 'name', 'desc')}
+                  ${renderSortableTh(tableKey, 'status', 'Status', 'right', 'name', 'asc')}
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[#182030]">
+                ${sorted.length === 0 ? `<tr><td colspan="9" class="py-6 text-center text-slate-400 font-sans">No players found on roster.</td></tr>` : sorted.map(a => `
+                  <tr onclick="openPlayerReference('${sport}', '${escapeAttr(a.id)}', '${escapeAttr(a.name)}', '${escapeAttr(teamMeta?.abbr || '')}')" class="cursor-pointer hover:bg-[#141b29] transition">
+                    <td class="py-2 px-3 text-slate-400">${escapeHtml(a.jersey)}</td>
+                    <td class="py-2 px-2.5 font-sans font-bold text-white whitespace-nowrap">${escapeHtml(a.name)}</td>
+                    <td class="py-2 px-2.5 text-emerald-400 font-semibold">${escapeHtml(a.pos)}</td>
+                    <td class="py-2 px-2.5 text-slate-400">${escapeHtml(a.unit)}</td>
+                    <td class="py-2 px-2.5 text-right text-slate-300">${a.age}</td>
+                    <td class="py-2 px-2.5 text-right text-slate-300">${escapeHtml(a.ht)}</td>
+                    <td class="py-2 px-2.5 text-right text-slate-300">${escapeHtml(a.wt)}</td>
+                    <td class="py-2 px-2.5 text-right text-slate-300">${escapeHtml(a.exp)}</td>
+                    <td class="py-2 px-3 text-right ${a.status === 'Active' ? 'text-slate-300' : 'text-amber-300'}">${escapeHtml(a.status)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+}
+
+async function openPlayerReference(sport, playerId, name, teamAbbr = '') {
+  const modal = document.getElementById('playerRefModal');
+  const headerEl = document.getElementById('playerRefHeader');
+  const bodyEl = document.getElementById('playerRefBody');
+  if (!modal || !headerEl || !bodyEl || !playerId) return;
+
+  headerEl.innerHTML = `
+    <div class="flex items-center gap-3">
+      ${renderTeamLogo(sport, { abbr: teamAbbr || sport }, 'w-10 h-10')}
+      <div class="min-w-0">
+        <h3 class="text-base sm:text-lg font-bold text-white truncate">${escapeHtml(name)}</h3>
+        <p class="text-xs font-mono text-slate-400">${escapeHtml(sport)}${teamAbbr ? ' · ' + escapeHtml(teamAbbr) : ''} · Career &amp; Year-by-Year Reference</p>
+      </div>
+    </div>
+  `;
+  bodyEl.innerHTML = `<div class="p-6 bg-[#101520] border border-[#1e2738] rounded-xl text-xs font-mono text-slate-400">Loading career splits and season-by-season stats...</div>`;
+  modal.classList.remove('hidden');
+
+  if (sport === 'MLB') {
+    const res = await safeFetchJson(`${MLB_STATS_BASE}/people/${playerId}?hydrate=stats(group=[hitting,pitching],type=[yearByYear,career])`, 7000, false, 3600000);
+    const person = res.data?.people?.[0];
+    if (!person) {
+      bodyEl.innerHTML = `<div class="p-6 bg-[#101520] border border-[#1e2738] rounded-xl text-xs text-slate-400">Unable to load MLB player statistics right now.</div>`;
+      return;
+    }
+
+    const bioItems = [
+      { label: 'Position', value: person.primaryPosition?.name || '-' },
+      { label: 'Bats / Throws', value: `${person.batSide?.code || '-'}/${person.pitchHand?.code || '-'}` },
+      { label: 'Age', value: person.currentAge ?? '-' },
+      { label: 'HT / WT', value: `${person.height || '-'} / ${person.weight ? person.weight + ' lb' : '-'}` },
+      { label: 'MLB Debut', value: person.mlbDebutDate || '-' },
+    ];
+
+    const statsBlocks = person.stats || [];
+    const hitYby = statsBlocks.find(s => s.group?.displayName === 'hitting' && s.type?.displayName === 'yearByYear')?.splits || [];
+    const hitCar = statsBlocks.find(s => s.group?.displayName === 'hitting' && s.type?.displayName === 'career')?.splits?.[0]?.stat || null;
+    const pitYby = statsBlocks.find(s => s.group?.displayName === 'pitching' && s.type?.displayName === 'yearByYear')?.splits || [];
+    const pitCar = statsBlocks.find(s => s.group?.displayName === 'pitching' && s.type?.displayName === 'career')?.splits?.[0]?.stat || null;
+
+    const renderMlbCareerHitting = () => {
+      if (hitYby.length === 0) return '';
+      return `
+        <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+          <div class="px-4 py-2.5 bg-[#0d121c] border-b border-[#1e2738] flex items-center justify-between">
+            <h4 class="text-xs font-bold text-white">Standard Batting (Year-by-Year &amp; Career)</h4>
+            <span class="text-[11px] font-mono text-slate-400">MLB Stats API</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left font-mono text-xs tabular-nums border-collapse">
+              <thead>
+                <tr class="bg-[#0c1018] border-b border-[#1e2738] text-[11px] text-slate-400">
+                  <th class="py-2 px-3">Season</th>
+                  <th class="py-2 px-2.5">Team</th>
+                  <th class="py-2 px-2.5 text-right">G</th>
+                  <th class="py-2 px-2.5 text-right">PA</th>
+                  <th class="py-2 px-2.5 text-right">AB</th>
+                  <th class="py-2 px-2.5 text-right">R</th>
+                  <th class="py-2 px-2.5 text-right">H</th>
+                  <th class="py-2 px-2.5 text-right">HR</th>
+                  <th class="py-2 px-2.5 text-right">RBI</th>
+                  <th class="py-2 px-2.5 text-right">SB</th>
+                  <th class="py-2 px-2.5 text-right">BB</th>
+                  <th class="py-2 px-2.5 text-right">SO</th>
+                  <th class="py-2 px-2.5 text-right">BA</th>
+                  <th class="py-2 px-2.5 text-right">OBP</th>
+                  <th class="py-2 px-2.5 text-right">SLG</th>
+                  <th class="py-2 px-3 text-right">OPS</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[#182030]">
+                ${hitYby.map(sp => {
+                  const st = sp.stat || {};
+                  return `
+                    <tr class="hover:bg-[#141b29]">
+                      <td class="py-2 px-3 font-bold text-white">${escapeHtml(sp.season || '-')}</td>
+                      <td class="py-2 px-2.5 text-slate-300">${escapeHtml(sp.team?.abbreviation || sp.team?.name || (sp.numTeams ? `${sp.numTeams} TM` : '-'))}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${st.gamesPlayed ?? '-'}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${st.plateAppearances ?? '-'}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${st.atBats ?? '-'}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${st.runs ?? '-'}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${st.hits ?? '-'}</td>
+                      <td class="py-2 px-2.5 text-right text-emerald-400 font-semibold">${st.homeRuns ?? '-'}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${st.rbi ?? '-'}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${st.stolenBases ?? '-'}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${st.baseOnBalls ?? '-'}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-400">${st.strikeOuts ?? '-'}</td>
+                      <td class="py-2 px-2.5 text-right text-white font-semibold">${escapeHtml(st.avg || '-')}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${escapeHtml(st.obp || '-')}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${escapeHtml(st.slg || '-')}</td>
+                      <td class="py-2 px-3 text-right text-emerald-400 font-bold">${escapeHtml(st.ops || '-')}</td>
+                    </tr>
+                  `;
+                }).join('')}
+                ${hitCar ? `
+                  <tr class="bg-[#0d121c] border-t-2 border-[#28334a] font-bold">
+                    <td class="py-2.5 px-3 text-emerald-400">Career</td>
+                    <td class="py-2.5 px-2.5 text-slate-400">MLB</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${hitCar.gamesPlayed ?? '-'}</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${hitCar.plateAppearances ?? '-'}</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${hitCar.atBats ?? '-'}</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${hitCar.runs ?? '-'}</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${hitCar.hits ?? '-'}</td>
+                    <td class="py-2.5 px-2.5 text-right text-emerald-400">${hitCar.homeRuns ?? '-'}</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${hitCar.rbi ?? '-'}</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${hitCar.stolenBases ?? '-'}</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${hitCar.baseOnBalls ?? '-'}</td>
+                    <td class="py-2.5 px-2.5 text-right text-slate-300">${hitCar.strikeOuts ?? '-'}</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${escapeHtml(hitCar.avg || '-')}</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${escapeHtml(hitCar.obp || '-')}</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${escapeHtml(hitCar.slg || '-')}</td>
+                    <td class="py-2.5 px-3 text-right text-emerald-400">${escapeHtml(hitCar.ops || '-')}</td>
+                  </tr>
+                ` : ''}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    };
+
+    const renderMlbCareerPitching = () => {
+      if (pitYby.length === 0) return '';
+      return `
+        <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+          <div class="px-4 py-2.5 bg-[#0d121c] border-b border-[#1e2738] flex items-center justify-between">
+            <h4 class="text-xs font-bold text-white">Standard Pitching (Year-by-Year &amp; Career)</h4>
+            <span class="text-[11px] font-mono text-slate-400">MLB Stats API</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left font-mono text-xs tabular-nums border-collapse">
+              <thead>
+                <tr class="bg-[#0c1018] border-b border-[#1e2738] text-[11px] text-slate-400">
+                  <th class="py-2 px-3">Season</th>
+                  <th class="py-2 px-2.5">Team</th>
+                  <th class="py-2 px-2.5 text-right">W</th>
+                  <th class="py-2 px-2.5 text-right">L</th>
+                  <th class="py-2 px-2.5 text-right">ERA</th>
+                  <th class="py-2 px-2.5 text-right">G</th>
+                  <th class="py-2 px-2.5 text-right">GS</th>
+                  <th class="py-2 px-2.5 text-right">SV</th>
+                  <th class="py-2 px-2.5 text-right">IP</th>
+                  <th class="py-2 px-2.5 text-right">H</th>
+                  <th class="py-2 px-2.5 text-right">ER</th>
+                  <th class="py-2 px-2.5 text-right">HR</th>
+                  <th class="py-2 px-2.5 text-right">BB</th>
+                  <th class="py-2 px-2.5 text-right">SO</th>
+                  <th class="py-2 px-3 text-right">WHIP</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[#182030]">
+                ${pitYby.map(sp => {
+                  const st = sp.stat || {};
+                  return `
+                    <tr class="hover:bg-[#141b29]">
+                      <td class="py-2 px-3 font-bold text-white">${escapeHtml(sp.season || '-')}</td>
+                      <td class="py-2 px-2.5 text-slate-300">${escapeHtml(sp.team?.abbreviation || sp.team?.name || (sp.numTeams ? `${sp.numTeams} TM` : '-'))}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${st.wins ?? '-'}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${st.losses ?? '-'}</td>
+                      <td class="py-2 px-2.5 text-right text-emerald-400 font-bold">${escapeHtml(st.era || '-')}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${st.gamesPlayed ?? '-'}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${st.gamesStarted ?? '-'}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${st.saves ?? '-'}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-200">${escapeHtml(st.inningsPitched || '-')}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${st.hits ?? '-'}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${st.earnedRuns ?? '-'}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${st.homeRuns ?? '-'}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${st.baseOnBalls ?? '-'}</td>
+                      <td class="py-2 px-2.5 text-right text-white font-semibold">${st.strikeOuts ?? '-'}</td>
+                      <td class="py-2 px-3 text-right text-slate-200 font-semibold">${escapeHtml(st.whip || '-')}</td>
+                    </tr>
+                  `;
+                }).join('')}
+                ${pitCar ? `
+                  <tr class="bg-[#0d121c] border-t-2 border-[#28334a] font-bold">
+                    <td class="py-2.5 px-3 text-emerald-400">Career</td>
+                    <td class="py-2.5 px-2.5 text-slate-400">MLB</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${pitCar.wins ?? '-'}</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${pitCar.losses ?? '-'}</td>
+                    <td class="py-2.5 px-2.5 text-right text-emerald-400">${escapeHtml(pitCar.era || '-')}</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${pitCar.gamesPlayed ?? '-'}</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${pitCar.gamesStarted ?? '-'}</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${pitCar.saves ?? '-'}</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${escapeHtml(pitCar.inningsPitched || '-')}</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${pitCar.hits ?? '-'}</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${pitCar.earnedRuns ?? '-'}</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${pitCar.homeRuns ?? '-'}</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${pitCar.baseOnBalls ?? '-'}</td>
+                    <td class="py-2.5 px-2.5 text-right text-white">${pitCar.strikeOuts ?? '-'}</td>
+                    <td class="py-2.5 px-3 text-right text-emerald-400">${escapeHtml(pitCar.whip || '-')}</td>
+                  </tr>
+                ` : ''}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    };
+
+    bodyEl.innerHTML = `
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        ${bioItems.map(bi => `
+          <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-3">
+            <p class="text-[11px] text-slate-400">${escapeHtml(bi.label)}</p>
+            <p class="text-xs font-mono font-bold text-white mt-0.5">${escapeHtml(bi.value)}</p>
+          </div>
+        `).join('')}
+      </div>
+      ${renderMlbCareerHitting()}
+      ${renderMlbCareerPitching()}
+      ${hitYby.length === 0 && pitYby.length === 0 ? '<div class="p-6 bg-[#101520] border border-[#1e2738] rounded-xl text-xs text-slate-400">No MLB career splits available for this player yet.</div>' : ''}
+    `;
+    return;
+  }
+
+  // ESPN Multi-Sport Player Career & Season Stats
+  const path = LEAGUE_META[sport]?.path;
+  if (!path) {
+    bodyEl.innerHTML = `<div class="p-6 bg-[#101520] border border-[#1e2738] rounded-xl text-xs text-slate-400">Player stats unavailable for ${escapeHtml(sport)}.</div>`;
+    return;
+  }
+
+  const [bioRes, statsRes] = await Promise.all([
+    safeFetchJson(`https://site.web.api.espn.com/apis/common/v3/sports/${path}/athletes/${playerId}`, 6500, false, 3600000),
+    safeFetchJson(`https://site.web.api.espn.com/apis/common/v3/sports/${path}/athletes/${playerId}/stats`, 6500, false, 3600000),
+  ]);
+
+  const athlete = bioRes.data?.athlete || {};
+  const bioItems = [
+    { label: 'Position', value: athlete.position?.displayName || athlete.position?.abbreviation || '-' },
+    { label: 'Jersey', value: athlete.jersey ? `#${athlete.jersey}` : '-' },
+    { label: 'HT / WT', value: `${athlete.displayHeight || '-'} / ${athlete.displayWeight || '-'}` },
+    { label: 'Age', value: athlete.age ?? '-' },
+    { label: 'College / Origin', value: athlete.college?.name || athlete.birthPlace?.city || '-' },
+  ];
+
+  const categories = statsRes.data?.categories || [];
+  const tablesHtml = categories.length === 0
+    ? `<div class="p-6 bg-[#101520] border border-[#1e2738] rounded-xl text-xs text-slate-400">No career season splits returned by ESPN for this athlete.</div>`
+    : categories.map(cat => {
+        const labels = (cat.labels || cat.names || []).slice(0, 12);
+        const rows = cat.statistics || [];
+        if (labels.length === 0 || rows.length === 0) return '';
+        return `
+          <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+            <div class="px-4 py-2.5 bg-[#0d121c] border-b border-[#1e2738] flex items-center justify-between">
+              <h4 class="text-xs font-bold text-white">${escapeHtml(cat.displayName || cat.name || 'Season Stats')}</h4>
+              <span class="text-[11px] font-mono text-slate-400">${sport}</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left font-mono text-xs tabular-nums border-collapse">
+                <thead>
+                  <tr class="bg-[#0c1018] border-b border-[#1e2738] text-[11px] text-slate-400">
+                    <th class="py-2 px-3">Season</th>
+                    <th class="py-2 px-2.5">Team</th>
+                    ${labels.map(lbl => `<th class="py-2 px-2.5 text-right">${escapeHtml(lbl)}</th>`).join('')}
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[#182030]">
+                  ${rows.map(r => `
+                    <tr class="hover:bg-[#141b29]">
+                      <td class="py-2 px-3 font-bold text-white">${escapeHtml(r.season?.displayName || r.season?.year || '-')}</td>
+                      <td class="py-2 px-2.5 text-slate-400">${escapeHtml(r.teamSlug || r.team?.abbreviation || teamAbbr || '-')}</td>
+                      ${(r.stats || []).slice(0, labels.length).map(val => `<td class="py-2 px-2.5 text-right text-slate-200">${escapeHtml(val)}</td>`).join('')}
+                    </tr>
+                  `).join('')}
+                  ${Array.isArray(cat.totals) && cat.totals.length > 0 ? `
+                    <tr class="bg-[#0d121c] border-t-2 border-[#28334a] font-bold">
+                      <td class="py-2.5 px-3 text-emerald-400">Career</td>
+                      <td class="py-2.5 px-2.5 text-slate-400">—</td>
+                      ${cat.totals.slice(0, labels.length).map(val => `<td class="py-2.5 px-2.5 text-right text-white">${escapeHtml(val)}</td>`).join('')}
+                    </tr>
+                  ` : ''}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+  bodyEl.innerHTML = `
+    <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+      ${bioItems.map(bi => `
+        <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-3">
+          <p class="text-[11px] text-slate-400">${escapeHtml(bi.label)}</p>
+          <p class="text-xs font-mono font-bold text-white mt-0.5 truncate">${escapeHtml(bi.value)}</p>
+        </div>
+      `).join('')}
+    </div>
+    ${tablesHtml}
+  `;
+}
+
+function closePlayerReference() {
+  const modal = document.getElementById('playerRefModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+/****************************************************************************
+ * 12. INITIALIZATION BOOTSTRAP
  ****************************************************************************/
 window.addEventListener('DOMContentLoaded', () => {
   loadProfiles();
@@ -4331,3 +6407,4 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   syncAllData(false);
 });
+
