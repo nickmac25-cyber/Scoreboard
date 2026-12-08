@@ -1,0 +1,303 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: default-deny everything unless explicitly allowed below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function hasParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId))
+        && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+    }
+
+    function hasParentProfile(userId, profileId) {
+      return exists(/databases/$(database)/documents/users/$(userId)/profiles/$(profileId))
+        && get(/databases/$(database)/documents/users/$(userId)/profiles/$(profileId)).data.ownerId == request.auth.uid;
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'activeProfileId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'activeProfileId', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.displayName is string
+        && data.displayName.size() <= 60
+        && data.activeProfileId is string
+        && isValidId(data.activeProfileId)
+        && data.activeProfileId.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStreamingPrefs(sp) {
+      return sp is map
+        && sp.keys().hasAll(['primaryCableProvider', 'enabledProviders', 'customProviders'])
+        && sp.keys().hasOnly(['primaryCableProvider', 'enabledProviders', 'customProviders'])
+        && sp.primaryCableProvider is string
+        && sp.primaryCableProvider.size() >= 1
+        && sp.primaryCableProvider.size() <= 64
+        && sp.enabledProviders is list
+        && sp.enabledProviders.size() <= 30
+        && (sp.enabledProviders.size() == 0 || (sp.enabledProviders[0] is string && sp.enabledProviders[0].size() <= 64))
+        && sp.customProviders is list
+        && sp.customProviders.size() <= 15
+        && (
+          sp.customProviders.size() == 0 || (
+            sp.customProviders[0] is map
+            && sp.customProviders[0].keys().hasAll(['id', 'name', 'shortName', 'category', 'url', 'supportsLinearTv', 'exclusiveKeywords'])
+            && sp.customProviders[0].keys().hasOnly(['id', 'name', 'shortName', 'category', 'url', 'supportsLinearTv', 'exclusiveKeywords'])
+            && sp.customProviders[0].id is string
+            && sp.customProviders[0].id.size() >= 1
+            && sp.customProviders[0].id.size() <= 64
+            && sp.customProviders[0].name is string
+            && sp.customProviders[0].name.size() >= 1
+            && sp.customProviders[0].name.size() <= 28
+            && sp.customProviders[0].shortName is string
+            && sp.customProviders[0].shortName.size() >= 1
+            && sp.customProviders[0].shortName.size() <= 28
+            && sp.customProviders[0].category is string
+            && sp.customProviders[0].category.size() <= 20
+            && sp.customProviders[0].url is string
+            && sp.customProviders[0].url.size() >= 1
+            && sp.customProviders[0].url.size() <= 300
+            && sp.customProviders[0].supportsLinearTv is bool
+            && sp.customProviders[0].exclusiveKeywords is list
+            && sp.customProviders[0].exclusiveKeywords.size() <= 10
+          )
+        );
+    }
+
+    function isValidUserProfile(data, userId, profileId) {
+      return data.keys().hasAll([
+          'ownerId', 'profileId', 'name', 'sportOrder', 'hiddenSports',
+          'favorites', 'strictLiveOnly', 'unitSize', 'density',
+          'mobileCardMode', 'streamingPrefs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'profileId', 'name', 'sportOrder', 'hiddenSports',
+          'favorites', 'strictLiveOnly', 'unitSize', 'density',
+          'mobileCardMode', 'streamingPrefs', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.profileId is string
+        && isValidId(data.profileId)
+        && data.profileId.size() <= 64
+        && data.profileId == profileId
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 28
+        && data.sportOrder is list
+        && data.sportOrder.size() >= 1
+        && data.sportOrder.size() <= 7
+        && data.sportOrder.hasOnly(['NFL', 'NBA', 'NHL', 'NCAAF', 'NCAAM', 'MLB', 'EPL'])
+        && data.hiddenSports is list
+        && data.hiddenSports.size() <= 7
+        && data.hiddenSports.hasOnly(['NFL', 'NBA', 'NHL', 'NCAAF', 'NCAAM', 'MLB', 'EPL'])
+        && data.favorites is list
+        && data.favorites.size() <= 50
+        && (
+          data.favorites.size() == 0 || (
+            data.favorites[0] is map
+            && data.favorites[0].keys().hasAll(['sport', 'abbr', 'name', 'espnId'])
+            && data.favorites[0].keys().hasOnly(['sport', 'abbr', 'name', 'espnId'])
+            && data.favorites[0].sport is string
+            && data.favorites[0].sport.size() <= 10
+            && data.favorites[0].abbr is string
+            && data.favorites[0].abbr.size() <= 12
+            && data.favorites[0].name is string
+            && data.favorites[0].name.size() <= 60
+            && data.favorites[0].espnId is string
+            && data.favorites[0].espnId.size() <= 32
+          )
+        )
+        && data.strictLiveOnly is bool
+        && (data.unitSize is int || data.unitSize is float)
+        && data.unitSize >= 1
+        && data.unitSize <= 1000000
+        && data.density is string
+        && data.density in ['full', 'compact']
+        && data.density.size() <= 16
+        && data.mobileCardMode is string
+        && data.mobileCardMode in ['compressed', 'full']
+        && data.mobileCardMode.size() <= 16
+        && isValidStreamingPrefs(data.streamingPrefs)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLoggedPlay(data, userId, profileId) {
+      return data.keys().hasAll([
+          'ownerId', 'profileId', 'date', 'sport', 'matchup', 'market',
+          'selection', 'book', 'odds', 'units', 'status', 'rationale',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'profileId', 'date', 'sport', 'matchup', 'market',
+          'selection', 'book', 'odds', 'units', 'status', 'rationale',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.profileId is string
+        && isValidId(data.profileId)
+        && data.profileId.size() <= 64
+        && data.profileId == profileId
+        && data.date is string
+        && data.date.size() >= 1
+        && data.date.size() <= 32
+        && data.sport is string
+        && data.sport in ['NFL', 'NBA', 'NHL', 'NCAAF', 'NCAAM', 'MLB', 'EPL']
+        && data.sport.size() <= 10
+        && data.matchup is string
+        && data.matchup.size() >= 1
+        && data.matchup.size() <= 120
+        && data.market is string
+        && data.market.size() >= 1
+        && data.market.size() <= 40
+        && data.selection is string
+        && data.selection.size() >= 1
+        && data.selection.size() <= 120
+        && data.book is string
+        && data.book.size() >= 1
+        && data.book.size() <= 40
+        && (data.odds is int || data.odds is float)
+        && data.odds >= -100000
+        && data.odds <= 100000
+        && (data.units is int || data.units is float)
+        && data.units > 0
+        && data.units <= 10000
+        && data.status is string
+        && data.status in ['pending', 'win', 'loss', 'push']
+        && data.status.size() <= 16
+        && data.rationale is string
+        && data.rationale.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'activeProfileId', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /profiles/{profileId} {
+        allow get: if isValidId(userId)
+          && isValidId(profileId)
+          && isOwner(userId)
+          && hasParentUser(userId);
+        allow list: if isValidId(userId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(profileId)
+          && isOwner(userId)
+          && isValidUserProfile(incoming(), userId, profileId)
+          && hasParentUser(userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(profileId)
+          && isOwner(userId)
+          && isValidUserProfile(incoming(), userId, profileId)
+          && hasParentUser(userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().profileId == existing().profileId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'sportOrder', 'hiddenSports', 'favorites',
+            'strictLiveOnly', 'unitSize', 'density', 'mobileCardMode',
+            'streamingPrefs', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId)
+          && isValidId(profileId)
+          && isOwner(userId)
+          && hasParentUser(userId);
+
+        match /bets/{betId} {
+          allow get: if isValidId(userId)
+            && isValidId(profileId)
+            && isValidId(betId)
+            && isOwner(userId)
+            && hasParentProfile(userId, profileId);
+          allow list: if isValidId(userId)
+            && isValidId(profileId)
+            && isOwner(userId)
+            && existing().ownerId == request.auth.uid
+            && existing().profileId == profileId;
+          allow create: if isValidId(userId)
+            && isValidId(profileId)
+            && isValidId(betId)
+            && isOwner(userId)
+            && isValidLoggedPlay(incoming(), userId, profileId)
+            && hasParentProfile(userId, profileId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time;
+          allow update: if isValidId(userId)
+            && isValidId(profileId)
+            && isValidId(betId)
+            && isOwner(userId)
+            && isValidLoggedPlay(incoming(), userId, profileId)
+            && hasParentProfile(userId, profileId)
+            && existing().status == 'pending'
+            && incoming().ownerId == existing().ownerId
+            && incoming().profileId == existing().profileId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+          allow delete: if isValidId(userId)
+            && isValidId(profileId)
+            && isValidId(betId)
+            && isOwner(userId)
+            && hasParentProfile(userId, profileId);
+        }
+      }
+    }
+  }
+}

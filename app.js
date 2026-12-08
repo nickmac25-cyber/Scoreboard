@@ -8,6 +8,11 @@ const STORAGE_KEYS = {
   BETS: 'gameplan_bets_v3',
   CACHE: 'gameplan_cache_v6',
 };
+const COOKIE_PREFS_KEY = 'gameplan_prefs_cookie_v1';
+const IDB_NAME = 'gameplan_db';
+const IDB_STORE = 'state';
+const IDB_KEY = 'profiles_v1';
+const CAP_LEAGUES = ['NHL', 'NBA', 'NFL', 'MLB'];
 
 const CACHE_TTL_MS = 90 * 1000;
 const TEAMS_CACHE_TTL_MS = 12 * 3600 * 1000;
@@ -303,6 +308,7 @@ let appState = {
   activeMainView: 'scoreboard',
   sportFilter: 'ALL',
   statsSport: 'MLB',
+  capSport: 'NHL',
   edgesSportFilter: 'ALL',
   standingsSport: 'NFL',
   newsSportFilter: 'ALL',
@@ -366,6 +372,25 @@ let appState = {
     espnPlayerAdv: {},
     playerModal: null,
     loadingKey: null,
+  },
+  capState: {
+    subView: 'team',
+    faType: 'UFA',
+    selectedTeam: {},
+    searchQuery: '',
+    sortBy: {},
+    simExcluded: {},
+    cache: {
+      nhlTeams: null,
+      nhlTeam: {},
+      nhlFa: {},
+      nflTeams: null,
+      nflTeam: {},
+      nbaTeams: null,
+      nbaTeam: {},
+      mlbTeams: null,
+      mlbTeam: {},
+    },
   },
   sportChartInstance: null,
   momentumChartInstance: null,
@@ -621,6 +646,136 @@ function syncActiveUserToAppState() {
   appState.bets = Array.isArray(user.bets) ? user.bets.map(b => ({ ...b })) : [];
 }
 
+function buildCompactCookiePayload(users, activeUserId) {
+  const active = (Array.isArray(users) ? users.find(u => u.id === activeUserId) : null) || users?.[0];
+  if (!active) return null;
+  const sp = sanitizeStreamingPrefs(active.prefs?.streamingPrefs);
+  const base = {
+    v: 1,
+    activeUserId: active.id,
+    name: String(active.name || 'User 1').slice(0, 28),
+    prefs: {
+      sportOrder: sanitizeSportOrder(active.prefs?.sportOrder),
+      hiddenSports: sanitizeHiddenSports(active.prefs?.hiddenSports),
+      favorites: (active.prefs?.favorites || []).slice(0, 24).map(f => ({
+        s: f.sport,
+        a: f.abbr,
+        n: String(f.name || f.abbr || '').slice(0, 32),
+        i: String(f.espnId || ''),
+      })),
+      strictLiveOnly: Boolean(active.prefs?.strictLiveOnly),
+      unitSize: Math.max(1, parseFloat(active.prefs?.unitSize) || 100),
+      density: active.prefs?.density === 'compact' ? 'compact' : 'full',
+      mobileCardMode: active.prefs?.mobileCardMode === 'full' ? 'full' : 'compressed',
+      streamingPrefs: {
+        primaryCableProvider: sp.primaryCableProvider,
+        enabledProviders: sp.enabledProviders.slice(0, 15),
+        customProviders: (sp.customProviders || []).slice(0, 4),
+      },
+    },
+  };
+  let encoded = encodeURIComponent(JSON.stringify(base));
+  if (encoded.length > 3600) {
+    base.prefs.customProviders = [];
+    base.prefs.favorites = base.prefs.favorites.slice(0, 12);
+    encoded = encodeURIComponent(JSON.stringify(base));
+  }
+  return encoded.length <= 3800 ? encoded : null;
+}
+
+function writeCookiePrefs(users, activeUserId) {
+  try {
+    const encoded = buildCompactCookiePayload(users, activeUserId);
+    if (!encoded) return;
+    document.cookie = `${COOKIE_PREFS_KEY}=${encoded}; max-age=31536000; path=/; SameSite=Lax`;
+  } catch (_e) {}
+}
+
+function readCookiePrefs() {
+  try {
+    const prefix = `${COOKIE_PREFS_KEY}=`;
+    const parts = String(document.cookie || '').split(';');
+    for (const part of parts) {
+      const trimmed = part.trim();
+      if (trimmed.startsWith(prefix)) {
+        const raw = decodeURIComponent(trimmed.slice(prefix.length));
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.prefs) {
+          const favs = Array.isArray(parsed.prefs.favorites)
+            ? parsed.prefs.favorites.map(f => ({
+                sport: f.s || f.sport || 'NFL',
+                abbr: f.a || f.abbr || '',
+                name: f.n || f.name || f.a || '',
+                espnId: f.i || f.espnId || '',
+              })).filter(f => f.abbr)
+            : [...DEFAULT_FAVORITES];
+          return {
+            activeUserId: parsed.activeUserId || 'user-1',
+            user: normalizeUserProfile({
+              id: parsed.activeUserId || 'user-1',
+              name: parsed.name || 'User 1',
+              prefs: {
+                ...parsed.prefs,
+                favorites: favs,
+              },
+              bets: buildDefaultDemoBets(),
+            }, 0),
+          };
+        }
+      }
+    }
+  } catch (_e) {}
+  return null;
+}
+
+function openGamePlanIdb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORE)) {
+        db.createObjectStore(IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('IDB open error'));
+  });
+}
+
+async function writeProfilesToIdb(users, activeUserId) {
+  try {
+    const db = await openGamePlanIdb();
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    tx.objectStore(IDB_STORE).put({ users, activeUserId, savedAt: Date.now() }, IDB_KEY);
+    tx.oncomplete = () => db.close();
+    tx.onerror = () => db.close();
+  } catch (_e) {}
+}
+
+async function readProfilesFromIdb() {
+  try {
+    const db = await openGamePlanIdb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(IDB_KEY);
+      req.onsuccess = () => {
+        db.close();
+        resolve(req.result || null);
+      };
+      req.onerror = () => {
+        db.close();
+        resolve(null);
+      };
+    });
+  } catch (_e) {
+    return null;
+  }
+}
+
 function saveProfilesToStorage() {
   try {
     localStorage.setItem(STORAGE_KEYS.PROFILES, JSON.stringify(appState.users));
@@ -628,6 +783,8 @@ function saveProfilesToStorage() {
       localStorage.setItem(STORAGE_KEYS.ACTIVE_USER, appState.activeUserId);
     }
   } catch (_e) {}
+  writeCookiePrefs(appState.users, appState.activeUserId);
+  writeProfilesToIdb(appState.users, appState.activeUserId);
 }
 
 function persistActiveUserProfile() {
@@ -646,6 +803,9 @@ function persistActiveUserProfile() {
     user.bets = Array.isArray(appState.bets) ? appState.bets.map(b => ({ ...b })) : [];
   }
   saveProfilesToStorage();
+  if (user) {
+    window.gamePlanCloud?.scheduleProfileSync?.(user, appState.activeUserId);
+  }
 }
 
 function syncActiveLeagueSelectionsToVisible() {
@@ -665,17 +825,56 @@ function syncActiveLeagueSelectionsToVisible() {
   }
 }
 
+async function hydrateFromIndexedDbIfDefault() {
+  const cloud = window.gamePlanCloud?.getState?.();
+  if (cloud?.isSignedIn) return;
+  const idbData = await readProfilesFromIdb();
+  if (!idbData || !Array.isArray(idbData.users) || idbData.users.length === 0) return;
+
+  appState.users = idbData.users.map((u, idx) => normalizeUserProfile(u, idx));
+  const matched = appState.users.find(u => u.id === idbData.activeUserId) || appState.users[0];
+  appState.activeUserId = matched.id;
+  syncActiveUserToAppState();
+  syncActiveLeagueSelectionsToVisible();
+  saveProfilesToStorage();
+
+  renderHeaderUserSelect();
+  updateHeaderRecordText();
+  renderSportTabsAllViews();
+  populateSportSelects();
+  populateTeamDropdown();
+  rebuildGamesForActiveUser();
+  renderAll();
+  if (appState.activeMainView === 'settings') renderSettingsView();
+}
+
 function loadProfiles() {
   let users = [];
+  let loadedFromLocalOrCookie = false;
   try {
     const rawProfiles = localStorage.getItem(STORAGE_KEYS.PROFILES);
     if (rawProfiles) {
       const parsed = JSON.parse(rawProfiles);
       if (Array.isArray(parsed) && parsed.length > 0) {
         users = parsed.map((u, idx) => normalizeUserProfile(u, idx));
+        loadedFromLocalOrCookie = true;
       }
     }
   } catch (_e) {}
+
+  let storedActiveId = null;
+  try {
+    storedActiveId = localStorage.getItem(STORAGE_KEYS.ACTIVE_USER);
+  } catch (_e) {}
+
+  if (users.length === 0) {
+    const cookieRestore = readCookiePrefs();
+    if (cookieRestore && cookieRestore.user) {
+      users = [cookieRestore.user];
+      storedActiveId = cookieRestore.activeUserId;
+      loadedFromLocalOrCookie = true;
+    }
+  }
 
   if (users.length === 0) {
     let legacyPrefs = {};
@@ -717,15 +916,18 @@ function loadProfiles() {
   }
 
   appState.users = users;
-  let storedActiveId = null;
-  try {
-    storedActiveId = localStorage.getItem(STORAGE_KEYS.ACTIVE_USER);
-  } catch (_e) {}
   const matched = users.find(u => u.id === storedActiveId) || users[0];
   appState.activeUserId = matched.id;
   syncActiveUserToAppState();
   syncActiveLeagueSelectionsToVisible();
   saveProfilesToStorage();
+
+  if (navigator.storage?.persist) {
+    navigator.storage.persist().catch(() => {});
+  }
+  if (!loadedFromLocalOrCookie) {
+    hydrateFromIndexedDbIfDefault();
+  }
 }
 
 function persistPrefs() {
@@ -741,6 +943,9 @@ function seedDemoBetsIfEmpty(forceToast = false) {
   if (appState.bets.length > 0 && !forceToast) return;
   appState.bets = buildDefaultDemoBets();
   persistBets();
+  for (const bet of appState.bets) {
+    window.gamePlanCloud?.createCloudBet?.(appState.activeUserId, bet);
+  }
   if (forceToast) {
     renderRecordView();
     showToast('Sample ledger loaded');
@@ -4187,6 +4392,7 @@ document.addEventListener('keydown', (e) => {
     closeTeamHub();
     closePlayerReference();
     closeLogPlayModal();
+    closeIosInstallModal();
   }
 });
 
@@ -4198,6 +4404,7 @@ function switchMainView(viewName, focusSection = null) {
   const views = {
     scoreboard: document.getElementById('scoreboardView'),
     stats: document.getElementById('statsView'),
+    cap: document.getElementById('capView'),
     edges: document.getElementById('edgesView'),
     standings: document.getElementById('standingsView'),
     news: document.getElementById('newsView'),
@@ -4206,6 +4413,7 @@ function switchMainView(viewName, focusSection = null) {
   const btns = {
     scoreboard: document.getElementById('navScoreboardBtn'),
     stats: document.getElementById('navStatsBtn'),
+    cap: document.getElementById('navCapBtn'),
     edges: document.getElementById('navEdgesBtn'),
     standings: document.getElementById('navStandingsBtn'),
     news: document.getElementById('navNewsBtn'),
@@ -4226,6 +4434,7 @@ function switchMainView(viewName, focusSection = null) {
   });
 
   if (normalizedView === 'stats') renderStatsView();
+  if (normalizedView === 'cap') renderCapView();
   if (normalizedView === 'edges') renderEdgesView();
   if (normalizedView === 'standings') renderStandingsView();
   if (normalizedView === 'news') renderNewsView();
@@ -4233,6 +4442,7 @@ function switchMainView(viewName, focusSection = null) {
     renderSettingsView();
     if (resolvedFocus) {
       const sectionIds = {
+        cloudSync: 'settingsCloudSyncSection',
         order: 'settingsSportOrderSection',
         favorites: 'settingsFavoritesSection',
         users: 'settingsUsersSection',
@@ -4491,6 +4701,7 @@ function renderNewsSportTabs() {
 function renderSportTabsAllViews() {
   renderScoreboardSportTabs();
   renderStatsSportTabs();
+  renderCapSportTabs();
   renderEdgesSportTabs();
   renderStandingsSportTabs();
   renderNewsSportTabs();
@@ -4554,6 +4765,7 @@ function switchUserProfile(userId) {
   syncActiveUserToAppState();
   syncActiveLeagueSelectionsToVisible();
   saveProfilesToStorage();
+  window.gamePlanCloud?.syncActiveProfileSelection?.(appState.activeUserId);
 
   renderHeaderUserSelect();
   updateHeaderRecordText();
@@ -4599,6 +4811,7 @@ function createNewUserProfile() {
   syncActiveUserToAppState();
   syncActiveLeagueSelectionsToVisible();
   saveProfilesToStorage();
+  window.gamePlanCloud?.createCloudProfile?.(newUser, newUser.id);
 
   renderHeaderUserSelect();
   updateHeaderRecordText();
@@ -4638,6 +4851,7 @@ function saveRenameUserProfile(userId) {
   user.name = cleanName;
   appState.editingUserId = null;
   saveProfilesToStorage();
+  window.gamePlanCloud?.scheduleProfileSync?.(user, appState.activeUserId);
   renderHeaderUserSelect();
   renderSettingsUsers();
   if (appState.activeMainView === 'settings') renderRecordView();
@@ -4658,6 +4872,7 @@ function deleteUserProfile(userId) {
   appState.editingUserId = null;
   appState.confirmingClearHistory = false;
   saveProfilesToStorage();
+  window.gamePlanCloud?.deleteCloudProfile?.(userId, appState.activeUserId);
 
   renderHeaderUserSelect();
   updateHeaderRecordText();
@@ -5005,6 +5220,7 @@ function applyImportedProfiles(mode) {
   syncActiveUserToAppState();
   syncActiveLeagueSelectionsToVisible();
   saveProfilesToStorage();
+  window.gamePlanCloud?.replaceAllCloudProfiles?.(appState.users, appState.activeUserId);
 
   renderImportConfirmBar();
   renderHeaderUserSelect();
@@ -5220,7 +5436,95 @@ function closeSettingsDrawer() {
   renderImportConfirmBar();
 }
 
+function handleHeaderCloudAuthClick() {
+  const cloud = window.gamePlanCloud?.getState?.();
+  if (cloud?.isSignedIn) {
+    switchMainView('settings', 'cloudSync');
+  } else {
+    window.gamePlanCloud?.signInWithGoogle?.();
+  }
+}
+
+function renderCloudSyncUi() {
+  const cloud = window.gamePlanCloud?.getState?.() || {
+    ready: false,
+    isSignedIn: false,
+    isSyncing: false,
+    lastError: null,
+    user: null,
+  };
+
+  const hdrBtn = document.getElementById('headerCloudAuthBtn');
+  const hdrLabel = document.getElementById('headerCloudAuthLabel');
+  if (hdrBtn && hdrLabel) {
+    if (cloud.isSignedIn && cloud.user) {
+      const firstName = String(cloud.user.displayName || 'Account').split(' ')[0];
+      hdrLabel.textContent = firstName;
+      hdrBtn.className = 'min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#101520] hover:bg-[#171f30] border border-emerald-500/40 text-xs font-semibold text-white transition flex items-center gap-1.5 whitespace-nowrap shrink-0';
+    } else {
+      hdrLabel.textContent = 'Sign In';
+      hdrBtn.className = 'min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#101520] hover:bg-[#171f30] border border-[#1e2738] text-xs font-semibold text-slate-200 hover:text-white transition flex items-center gap-1.5 whitespace-nowrap shrink-0';
+    }
+  }
+
+  const subtitleEl = document.getElementById('settingsSyncSubtitle');
+  if (subtitleEl) {
+    subtitleEl.textContent = cloud.isSignedIn
+      ? 'Automatically synced to your Google account across phone and computer'
+      : 'Saved automatically on this browser & device · Sign in with Google only if you want cross-device sync';
+  }
+
+  const panel = document.getElementById('settingsCloudSyncSection');
+  if (!panel) return;
+
+  if (cloud.isSignedIn && cloud.user) {
+    const initial = escapeHtml(String(cloud.user.displayName || cloud.user.email || 'U').charAt(0).toUpperCase());
+    const avatarHtml = cloud.user.photoURL
+      ? `<img src="${escapeHtml(cloud.user.photoURL)}" alt="${escapeHtml(cloud.user.displayName)}" referrerpolicy="no-referrer" class="w-9 h-9 rounded-full object-cover border border-emerald-500/40 shrink-0" />`
+      : `<div class="w-9 h-9 rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-sm font-bold text-emerald-300 shrink-0">${initial}</div>`;
+
+    panel.innerHTML = `
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-center gap-3 min-w-0">
+          ${avatarHtml}
+          <div class="min-w-0">
+            <h3 class="text-sm font-bold text-white truncate">Cloud Sync Active · ${escapeHtml(cloud.user.displayName || 'Google Account')}</h3>
+            <p class="text-xs text-slate-400 truncate">${escapeHtml(cloud.user.email || '')} · Settings stay synced across your phone and computer and saved locally on this device.</p>
+            ${cloud.lastError ? `<p class="text-xs text-rose-400 mt-1">${escapeHtml(cloud.lastError)}</p>` : ''}
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button type="button" onclick="window.gamePlanCloud?.syncNow?.()" class="min-h-[38px] px-3.5 py-2 rounded-lg bg-[#090c12] hover:bg-[#171f30] border border-[#28334a] text-xs font-semibold text-white transition whitespace-nowrap">
+            ${cloud.isSyncing ? 'Syncing...' : 'Sync Now'}
+          </button>
+          <button type="button" onclick="window.gamePlanCloud?.signOutUser?.()" class="min-h-[38px] px-3.5 py-2 rounded-lg bg-[#090c12] hover:bg-rose-500/15 border border-[#28334a] hover:border-rose-500/40 text-xs font-semibold text-slate-300 hover:text-rose-300 transition whitespace-nowrap">
+            Sign Out
+          </button>
+        </div>
+      </div>
+    `;
+  } else {
+    panel.innerHTML = `
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="space-y-1 min-w-0">
+          <h3 class="text-sm font-bold text-white">Local Device Save Active · Optional Cloud Sync</h3>
+          <p class="text-xs text-slate-400">Your settings, favorite teams, hidden leagues, mobile scorecards, and pick history are <strong class="text-emerald-300">saved automatically on this device/app</strong> (cookie &amp; offline storage) without signing in. Sign in with Google only if you want to sync across your phone and computer.</p>
+          ${cloud.lastError ? `<p class="text-xs text-rose-400 pt-0.5">${escapeHtml(cloud.lastError)}</p>` : ''}
+        </div>
+        <button type="button" onclick="window.gamePlanCloud?.signInWithGoogle?.()" class="min-h-[42px] px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition whitespace-nowrap shrink-0 flex items-center justify-center gap-2">
+          <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z"/>
+          </svg>
+          <span>Sign in with Google</span>
+        </button>
+      </div>
+    `;
+  }
+}
+
 function renderSettingsView() {
+  renderCloudSyncUi();
+  renderPwaInstallUi();
   const strictEl = document.getElementById('strictLiveOnlyInput');
   const unitEl = document.getElementById('unitSizeInput');
   const densityEl = document.getElementById('defaultDensitySelect');
@@ -5332,7 +5636,19 @@ function clearApiCacheAndSync() {
   appState.statsState.espnTeamStats = {};
   appState.statsState.espnTeamAdv = {};
   appState.statsState.espnPlayerAdv = {};
+  appState.capState.cache = {
+    nhlTeams: null,
+    nhlTeam: {},
+    nhlFa: {},
+    nflTeams: null,
+    nflTeam: {},
+    nbaTeams: null,
+    nbaTeam: {},
+    mlbTeams: null,
+    mlbTeam: {},
+  };
   syncAllData(true);
+  if (appState.activeMainView === 'cap') renderCapView();
 }
 
 function showToast(msg) {
@@ -5396,6 +5712,7 @@ function submitLoggedPlay(e) {
   };
   appState.bets.unshift(bet);
   persistBets();
+  window.gamePlanCloud?.createCloudBet?.(appState.activeUserId, bet);
   closeLogPlayModal();
   if (appState.activeMainView === 'settings') renderRecordView();
   renderSettingsUsers();
@@ -5405,8 +5722,10 @@ function submitLoggedPlay(e) {
 function updateBetStatus(betId, newStatus) {
   const b = appState.bets.find(x => x.id === betId);
   if (!b) return;
+  const previousStatus = b.status;
   b.status = newStatus;
   persistBets();
+  window.gamePlanCloud?.updateCloudBetStatus?.(appState.activeUserId, b, previousStatus, newStatus);
   renderRecordView();
   renderSettingsUsers();
 }
@@ -5414,6 +5733,7 @@ function updateBetStatus(betId, newStatus) {
 function deleteBet(betId) {
   appState.bets = appState.bets.filter(x => x.id !== betId);
   persistBets();
+  window.gamePlanCloud?.deleteCloudBet?.(appState.activeUserId, betId);
   renderRecordView();
   renderSettingsUsers();
 }
@@ -5440,6 +5760,7 @@ function confirmClearBetHistory() {
   const bar = document.getElementById('clearHistoryConfirmBar');
   if (bar) bar.classList.add('hidden');
   persistBets();
+  window.gamePlanCloud?.clearCloudBets?.(appState.activeUserId);
   renderRecordView();
   renderSettingsUsers();
   showToast('Pick history cleared');
@@ -8688,11 +9009,1314 @@ function closePlayerReference() {
 }
 
 /****************************************************************************
+ * 11B. PWA INSTALLABILITY, SERVICE WORKER & OFFLINE INDICATOR
+ ****************************************************************************/
+const pwaState = {
+  deferredPrompt: null,
+  isStandalone: false,
+  isIOS: false,
+};
+
+function detectPwaEnvironment() {
+  pwaState.isStandalone = Boolean(
+    window.matchMedia?.('(display-mode: standalone)')?.matches ||
+    window.navigator.standalone === true
+  );
+  pwaState.isIOS =
+    /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+function registerServiceWorker() {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+}
+
+function updateOnlineStatusBanner() {
+  const banner = document.getElementById('offlineStatusBanner');
+  if (!banner) return;
+  if (navigator.onLine) {
+    banner.classList.add('hidden');
+  } else {
+    banner.classList.remove('hidden');
+  }
+}
+
+function openIosInstallModal() {
+  const modal = document.getElementById('iosInstallModal');
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closeIosInstallModal() {
+  const modal = document.getElementById('iosInstallModal');
+  if (modal) modal.classList.add('hidden');
+}
+
+async function triggerPwaInstall() {
+  if (pwaState.deferredPrompt) {
+    const promptEvt = pwaState.deferredPrompt;
+    pwaState.deferredPrompt = null;
+    try {
+      await promptEvt.prompt();
+      const choice = await promptEvt.userChoice;
+      if (choice?.outcome === 'accepted') {
+        showToast('Installing GamePlan app...');
+      }
+    } catch (_e) {}
+    renderPwaInstallUi();
+    return;
+  }
+  if (pwaState.isIOS) {
+    openIosInstallModal();
+    return;
+  }
+  showToast('Use your browser menu or address bar icon to Install / Add to Home Screen');
+}
+
+function renderPwaInstallUi() {
+  detectPwaEnvironment();
+
+  const hdrSlot = document.getElementById('headerInstallAppSlot');
+  if (hdrSlot) {
+    if (!pwaState.isStandalone && (pwaState.deferredPrompt || pwaState.isIOS)) {
+      hdrSlot.classList.remove('hidden');
+      hdrSlot.innerHTML = `
+        <button type="button" onclick="triggerPwaInstall()" class="min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-xs font-bold text-emerald-300 transition flex items-center gap-1.5 whitespace-nowrap shrink-0" title="Install GamePlan as an app">
+          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3" />
+          </svg>
+          <span class="hidden sm:inline">Install App</span>
+        </button>
+      `;
+    } else {
+      hdrSlot.classList.add('hidden');
+      hdrSlot.innerHTML = '';
+    }
+  }
+
+  const card = document.getElementById('settingsAppInstallSection');
+  if (!card) return;
+
+  if (pwaState.isStandalone) {
+    card.innerHTML = `
+      <div class="h-full flex flex-col justify-between gap-3">
+        <div class="space-y-1">
+          <h3 class="text-sm font-bold text-emerald-400">GamePlan App Active</h3>
+          <p class="text-xs text-slate-400">Running in standalone app mode. Your preferences, favorites, and pick ledger persist locally on this device even without signing in.</p>
+        </div>
+        <div class="text-[11px] font-mono text-slate-400">Offline cache &amp; device persistence enabled</div>
+      </div>
+    `;
+  } else if (pwaState.deferredPrompt) {
+    card.innerHTML = `
+      <div class="h-full flex flex-col justify-between gap-3">
+        <div class="space-y-1">
+          <h3 class="text-sm font-bold text-white">Install as Phone / Desktop App</h3>
+          <p class="text-xs text-slate-400">Launch GamePlan straight from your home screen or dock with saved local settings and offline support.</p>
+        </div>
+        <button type="button" onclick="triggerPwaInstall()" class="w-full min-h-[40px] px-4 py-2 rounded-lg bg-white hover:bg-slate-200 text-slate-950 text-xs font-bold transition whitespace-nowrap">
+          Install GamePlan App
+        </button>
+      </div>
+    `;
+  } else if (pwaState.isIOS) {
+    card.innerHTML = `
+      <div class="h-full flex flex-col justify-between gap-3">
+        <div class="space-y-1">
+          <h3 class="text-sm font-bold text-white">Install on iPhone / iPad</h3>
+          <p class="text-xs text-slate-400">Add GamePlan to your iOS Home Screen so it opens full-screen like a native app with saved settings.</p>
+        </div>
+        <button type="button" onclick="openIosInstallModal()" class="w-full min-h-[40px] px-4 py-2 rounded-lg bg-white hover:bg-slate-200 text-slate-950 text-xs font-bold transition whitespace-nowrap">
+          View iOS Install Steps
+        </button>
+      </div>
+    `;
+  } else {
+    card.innerHTML = `
+      <div class="h-full flex flex-col justify-between gap-3">
+        <div class="space-y-1">
+          <h3 class="text-sm font-bold text-white">Use as an App</h3>
+          <p class="text-xs text-slate-400">Install GamePlan from your browser&apos;s address bar or menu (<strong class="text-slate-200">Install app</strong> / <strong class="text-slate-200">Add to Home screen</strong>) for instant app launch.</p>
+        </div>
+        <button type="button" onclick="openIosInstallModal()" class="w-full min-h-[38px] px-3 py-2 rounded-lg bg-[#090c12] hover:bg-[#171f30] border border-[#28334a] text-xs font-semibold text-slate-200 transition whitespace-nowrap">
+          Home Screen Guide
+        </button>
+      </div>
+    `;
+  }
+}
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  pwaState.deferredPrompt = e;
+  renderPwaInstallUi();
+});
+
+window.addEventListener('appinstalled', () => {
+  pwaState.deferredPrompt = null;
+  pwaState.isStandalone = true;
+  renderPwaInstallUi();
+  showToast('GamePlan installed as an app');
+});
+
+window.addEventListener('online', updateOnlineStatusBanner);
+window.addEventListener('offline', updateOnlineStatusBanner);
+
+/****************************************************************************
+ * 11C. SALARY CAP TRACKER (PUCKPEDIA / SPOTRAC STYLE: NHL, NBA, NFL, MLB)
+ ****************************************************************************/
+function getOrderedCapLeagues() {
+  const ordered = getOrderedSports().filter(s => CAP_LEAGUES.includes(s));
+  const visible = ordered.filter(s => !isSportHidden(s));
+  return visible.length > 0 ? visible : ordered;
+}
+
+function getDefaultCapTeamForSport(sport) {
+  const fav = (appState.prefs?.favorites || []).find(f => f.sport === sport);
+  if (fav?.abbr) return fav.abbr;
+  const defaults = { NHL: 'NJD', NBA: 'NY', NFL: 'NYG', MLB: 'NYY' };
+  return defaults[sport] || 'NYG';
+}
+
+function formatCapMoney(num, compact = false) {
+  const n = Number(num);
+  if (!Number.isFinite(n)) return '—';
+  const sign = n < 0 ? '-' : '';
+  const abs = Math.abs(n);
+  if (compact) {
+    if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}B`;
+    if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(2)}M`;
+    if (abs >= 1e3) return `${sign}$${Math.round(abs / 1e3)}K`;
+    return `${sign}$${Math.round(abs).toLocaleString('en-US')}`;
+  }
+  return `${sign}$${Math.round(abs).toLocaleString('en-US')}`;
+}
+
+function formatCapSignedMoney(num, compact = false) {
+  const n = Number(num);
+  if (!Number.isFinite(n)) return '—';
+  const prefix = n > 0 ? '+' : '';
+  return `${prefix}${formatCapMoney(n, compact)}`;
+}
+
+function renderCapSportTabs() {
+  const el = document.getElementById('capSportTabs');
+  if (!el) return;
+  const sports = getOrderedCapLeagues();
+  if (!sports.includes(appState.capSport)) {
+    appState.capSport = sports[0] || 'NHL';
+  }
+  el.innerHTML = sports.map(s => {
+    const active = appState.capSport === s;
+    const cls = active
+      ? 'cap-sport-btn min-h-[36px] px-3.5 py-1.5 rounded-md text-xs font-bold bg-white text-slate-950 transition whitespace-nowrap shrink-0'
+      : 'cap-sport-btn min-h-[36px] px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white transition whitespace-nowrap shrink-0';
+    return `<button type="button" data-capsport="${s}" onclick="setCapSport('${s}')" class="${cls}">${s}</button>`;
+  }).join('');
+}
+
+function updateCapToolbarControls(sport, teamsList = []) {
+  const sub = appState.capState.subView;
+  const subBtns = {
+    team: document.getElementById('capSubBtn-team'),
+    overview: document.getElementById('capSubBtn-overview'),
+    fa: document.getElementById('capSubBtn-fa'),
+  };
+  if (subBtns.fa) {
+    if (sport === 'NHL') {
+      subBtns.fa.classList.remove('hidden');
+    } else {
+      subBtns.fa.classList.add('hidden');
+      if (sub === 'fa') appState.capState.subView = 'team';
+    }
+  }
+  const activeSub = appState.capState.subView;
+  Object.entries(subBtns).forEach(([key, btn]) => {
+    if (!btn) return;
+    const active = activeSub === key;
+    btn.className = `cap-sub-btn ${key === 'fa' && sport !== 'NHL' ? 'hidden ' : ''}min-h-[36px] px-3.5 py-1.5 rounded-md text-xs transition whitespace-nowrap shrink-0 ${
+      active
+        ? 'font-bold bg-white text-slate-950'
+        : 'font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white'
+    }`;
+  });
+
+  const teamSel = document.getElementById('capTeamSelect');
+  if (teamSel) {
+    if (activeSub === 'team' && Array.isArray(teamsList) && teamsList.length > 0) {
+      teamSel.classList.remove('hidden');
+      const currentAbbr = appState.capState.selectedTeam[sport] || getDefaultCapTeamForSport(sport);
+      const matched = teamsList.find(t => teamAbbrMatches(t.abbr, currentAbbr)) || teamsList[0];
+      if (matched) appState.capState.selectedTeam[sport] = matched.abbr;
+      const sortedTeams = [...teamsList].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+      teamSel.innerHTML = sortedTeams.map(t =>
+        `<option value="${escapeHtml(t.abbr)}" ${t.abbr === matched?.abbr ? 'selected' : ''}>${escapeHtml(t.name)} (${escapeHtml(t.abbr)})</option>`
+      ).join('');
+    } else if (activeSub !== 'team') {
+      teamSel.classList.add('hidden');
+    }
+  }
+
+  const faSel = document.getElementById('capFaTypeSelect');
+  if (faSel) {
+    if (sport === 'NHL' && activeSub === 'fa') {
+      faSel.classList.remove('hidden');
+      faSel.value = appState.capState.faType || 'UFA';
+    } else {
+      faSel.classList.add('hidden');
+    }
+  }
+}
+
+function setCapSport(sport) {
+  appState.capSport = sport;
+  if (sport !== 'NHL' && appState.capState.subView === 'fa') {
+    appState.capState.subView = 'team';
+  }
+  appState.capState.searchQuery = '';
+  const inp = document.getElementById('capSearchInput');
+  if (inp) inp.value = '';
+  renderCapSportTabs();
+  renderCapView();
+}
+
+function setCapSubView(subView) {
+  appState.capState.subView = subView;
+  renderCapView();
+}
+
+function handleCapTeamChange(abbr) {
+  appState.capState.selectedTeam[appState.capSport] = abbr;
+  renderCapView();
+}
+
+function handleCapFaTypeChange(faType) {
+  appState.capState.faType = faType === 'RFA' ? 'RFA' : 'UFA';
+  renderCapView();
+}
+
+function handleCapSearchInput(val) {
+  appState.capState.searchQuery = String(val || '').trim().toLowerCase();
+  renderCapView();
+}
+
+function openCapTeamSheet(sport, abbr) {
+  appState.capSport = sport;
+  appState.capState.subView = 'team';
+  appState.capState.selectedTeam[sport] = abbr;
+  renderCapSportTabs();
+  renderCapView();
+}
+
+function toggleCapSimPlayer(scopeKey, playerKey) {
+  if (!appState.capState.simExcluded[scopeKey]) {
+    appState.capState.simExcluded[scopeKey] = {};
+  }
+  const map = appState.capState.simExcluded[scopeKey];
+  if (map[playerKey]) {
+    delete map[playerKey];
+  } else {
+    map[playerKey] = true;
+  }
+  renderCapView();
+}
+
+function resetCapSimulation(scopeKey) {
+  delete appState.capState.simExcluded[scopeKey];
+  renderCapView();
+}
+
+function sortCapRows(rows, tableKey, defaultKey, defaultDir = 'desc') {
+  const cfg = appState.capState.sortBy[tableKey] || { key: defaultKey, dir: defaultDir };
+  const mult = cfg.dir === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const va = a[cfg.key];
+    const vb = b[cfg.key];
+    const aMissing = va === null || va === undefined || va === '' || va === '-';
+    const bMissing = vb === null || vb === undefined || vb === '' || vb === '-';
+    if (aMissing && bMissing) return 0;
+    if (aMissing) return 1;
+    if (bMissing) return -1;
+    if (typeof va === 'number' && typeof vb === 'number') {
+      if (va !== vb) return (va - vb) * mult;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    }
+    return String(va).localeCompare(String(vb)) * mult;
+  });
+}
+
+function toggleCapSort(tableKey, colKey, defaultDir = 'desc') {
+  const cur = appState.capState.sortBy[tableKey];
+  if (cur && cur.key === colKey) {
+    appState.capState.sortBy[tableKey] = { key: colKey, dir: cur.dir === 'desc' ? 'asc' : 'desc' };
+  } else {
+    appState.capState.sortBy[tableKey] = { key: colKey, dir: defaultDir };
+  }
+  renderCapView();
+}
+
+function renderCapSortableTh(tableKey, colKey, label, align = 'right', defaultKey = '', defaultDir = 'desc', title = '') {
+  const cfg = appState.capState.sortBy[tableKey] || { key: defaultKey, dir: defaultDir };
+  const isSorted = cfg.key === colKey;
+  const arrow = isSorted ? (cfg.dir === 'asc' ? ' ▲' : ' ▼') : '';
+  const alignCls = align === 'left' ? 'text-left' : 'text-right';
+  return `<th title="${escapeHtml(title || label)}" onclick="toggleCapSort('${escapeAttr(tableKey)}', '${escapeAttr(colKey)}', '${defaultDir}')" class="py-2 px-2.5 ${alignCls} cursor-pointer select-none hover:text-white transition whitespace-nowrap ${isSorted ? 'text-emerald-400 font-bold' : 'text-slate-400'}">${escapeHtml(label)}${arrow}</th>`;
+}
+
+async function fetchCapJson(url) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 16000);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function loadCapOverview(sport) {
+  const key = `${sport.toLowerCase()}Teams`;
+  if (appState.capState.cache[key]) return appState.capState.cache[key];
+  const data = await fetchCapJson(`/api/cap/${sport.toLowerCase()}/teams`);
+  appState.capState.cache[key] = data;
+  return data;
+}
+
+async function loadCapTeamSheet(sport, abbr) {
+  const key = `${sport.toLowerCase()}Team`;
+  const upper = String(abbr || '').toUpperCase();
+  if (appState.capState.cache[key][upper]) return appState.capState.cache[key][upper];
+  const data = await fetchCapJson(`/api/cap/${sport.toLowerCase()}/team/${encodeURIComponent(upper)}`);
+  appState.capState.cache[key][upper] = data;
+  return data;
+}
+
+async function loadCapNhlFreeAgents(type) {
+  const t = type === 'RFA' ? 'RFA' : 'UFA';
+  if (appState.capState.cache.nhlFa[t]) return appState.capState.cache.nhlFa[t];
+  const data = await fetchCapJson(`/api/cap/nhl/free-agents?type=${t}`);
+  appState.capState.cache.nhlFa[t] = data;
+  return data;
+}
+
+function renderCapProgressBar(used, ceiling, labelLeft, labelRight) {
+  const pct = ceiling > 0 ? Math.min(130, Math.max(0, (used / ceiling) * 100)) : 0;
+  const clampedPct = Math.min(100, pct);
+  const barColor = pct > 100 ? 'bg-rose-500' : pct > 94 ? 'bg-amber-400' : 'bg-emerald-500';
+  return `
+    <div class="space-y-1.5">
+      <div class="flex items-center justify-between text-[11px] font-mono tabular-nums">
+        <span class="text-slate-300">${escapeHtml(labelLeft)}</span>
+        <span class="${pct > 100 ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}">${pct.toFixed(1)}% · ${escapeHtml(labelRight)}</span>
+      </div>
+      <div class="h-2.5 w-full rounded-full bg-[#090c12] border border-[#1e2738] overflow-hidden">
+        <div class="h-full ${barColor} transition-all duration-200" style="width: ${clampedPct}%"></div>
+      </div>
+    </div>
+  `;
+}
+
+function renderCapSimBanner(scopeKey, excludedMap, reliefAmount, label = 'Simulated Cap Relief') {
+  const count = Object.keys(excludedMap || {}).length;
+  if (count === 0) return '';
+  return `
+    <div class="bg-[#0d121c] border border-emerald-500/40 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="text-xs text-slate-200">
+        <strong class="text-emerald-400 font-bold">Armchair GM Active:</strong> ${count} player${count === 1 ? '' : 's'} simulated out ·
+        <span class="font-mono font-bold text-white tabular-nums">${escapeHtml(label)}: +${formatCapMoney(reliefAmount, true)}</span>
+      </div>
+      <button type="button" onclick="resetCapSimulation('${escapeAttr(scopeKey)}')" class="min-h-[32px] px-3 py-1 rounded-md bg-[#171f30] hover:bg-white hover:text-slate-950 text-xs font-bold text-slate-200 transition whitespace-nowrap">
+        Reset Simulation
+      </button>
+    </div>
+  `;
+}
+
+async function renderCapView() {
+  const container = document.getElementById('capContentContainer');
+  if (!container) return;
+
+  renderCapSportTabs();
+  const sport = appState.capSport;
+  const subView = appState.capState.subView;
+  const query = appState.capState.searchQuery;
+
+  const renderLoading = (msg) => {
+    container.innerHTML = `
+      <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-6 space-y-3">
+        <p class="text-xs font-mono text-slate-400">${escapeHtml(msg)}</p>
+        <div class="h-9 bg-[#171f30] rounded animate-pulse"></div>
+        <div class="h-9 bg-[#171f30] rounded animate-pulse"></div>
+        <div class="h-9 bg-[#171f30] rounded animate-pulse"></div>
+      </div>
+    `;
+  };
+
+  try {
+    if (sport === 'NHL' && subView === 'fa') {
+      updateCapToolbarControls(sport, []);
+      const faType = appState.capState.faType;
+      if (!appState.capState.cache.nhlFa[faType]) {
+        renderLoading(`Loading live NHL ${faType} market...`);
+      }
+      const data = await loadCapNhlFreeAgents(faType);
+      if (appState.capSport !== 'NHL' || appState.capState.subView !== 'fa') return;
+      const filtered = (data.players || []).filter(p =>
+        !query || `${p.name} ${p.pos} ${p.lastTeam}`.toLowerCase().includes(query)
+      );
+      const sorted = sortCapRows(filtered, 'nhlFa', 'lastAav', 'desc');
+      container.innerHTML = `
+        <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+          <div class="px-4 py-3 bg-[#0d121c] border-b border-[#1e2738] flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-white">NHL ${escapeHtml(faType)} Free Agent Market</h3>
+              <p class="text-[11px] text-slate-400">${sorted.length} players · ${escapeHtml(data.source)}</p>
+            </div>
+            <span class="text-xs font-mono text-slate-400">Click any column to sort</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left font-mono text-xs tabular-nums border-collapse">
+              <thead>
+                <tr class="bg-[#0c1018] border-b border-[#1e2738] text-[11px]">
+                  ${renderCapSortableTh('nhlFa', 'name', 'Player', 'left', 'lastAav', 'asc')}
+                  ${renderCapSortableTh('nhlFa', 'pos', 'Pos', 'left', 'lastAav', 'asc')}
+                  ${renderCapSortableTh('nhlFa', 'age', 'Age', 'right', 'lastAav', 'asc')}
+                  <th class="py-2 px-2.5 text-left text-slate-400">Hand</th>
+                  <th class="py-2 px-2.5 text-left text-slate-400">Status</th>
+                  ${renderCapSortableTh('nhlFa', 'lastTeam', 'Prev Team', 'left', 'lastAav', 'asc')}
+                  ${renderCapSortableTh('nhlFa', 'lastAav', 'Prev AAV', 'right', 'lastAav', 'desc')}
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[#182030]">
+                ${sorted.length === 0 ? `<tr><td colspan="7" class="py-8 text-center text-slate-400">No free agents match your filter.</td></tr>` : sorted.map(p => `
+                  <tr class="hover:bg-[#141b29]">
+                    <td class="py-2 px-3 font-sans font-bold text-white whitespace-nowrap">${escapeHtml(p.name)}</td>
+                    <td class="py-2 px-2.5 text-slate-300">${escapeHtml(p.pos || '-')}</td>
+                    <td class="py-2 px-2.5 text-right text-slate-300">${p.age ?? '-'}</td>
+                    <td class="py-2 px-2.5 text-slate-400">${escapeHtml(p.handed || '-')}</td>
+                    <td class="py-2 px-2.5 font-bold ${p.status === 'UFA' ? 'text-amber-300' : 'text-sky-400'}">${escapeHtml(p.status)}</td>
+                    <td class="py-2 px-2.5 text-slate-300">${escapeHtml(p.lastTeam || '-')}</td>
+                    <td class="py-2 px-3 text-right font-bold text-emerald-400">${p.lastAav ? formatCapMoney(p.lastAav) : 'ELC / Min'}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (!appState.capState.cache[`${sport.toLowerCase()}Teams`]) {
+      renderLoading(`Loading live ${sport} salary cap directory...`);
+    }
+    const overview = await loadCapOverview(sport);
+    if (appState.capSport !== sport) return;
+    const teamsList = overview.teams || [];
+    updateCapToolbarControls(sport, teamsList);
+
+    if (subView === 'overview') {
+      const filteredTeams = teamsList.filter(t =>
+        !query || `${t.name} ${t.abbr}`.toLowerCase().includes(query)
+      );
+
+      if (sport === 'NHL') {
+        const sorted = sortCapRows(filteredTeams, 'capOvNHL', 'projectedCapSpace', 'desc');
+        container.innerHTML = `
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
+              <p class="text-[11px] font-semibold text-slate-400">NHL Salary Cap</p>
+              <p class="text-xl font-mono font-bold text-white tabular-nums mt-1">${formatCapMoney(overview.salaryCap, true)}</p>
+            </div>
+            <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
+              <p class="text-[11px] font-semibold text-slate-400">Cap Floor</p>
+              <p class="text-xl font-mono font-bold text-slate-200 tabular-nums mt-1">${formatCapMoney(overview.capFloor, true)}</p>
+            </div>
+            <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
+              <p class="text-[11px] font-semibold text-slate-400">Season</p>
+              <p class="text-xl font-mono font-bold text-emerald-400 mt-1">${escapeHtml(overview.season)}</p>
+            </div>
+            <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
+              <p class="text-[11px] font-semibold text-slate-400">Teams Tracked</p>
+              <p class="text-xl font-mono font-bold text-white tabular-nums mt-1">${teamsList.length}</p>
+            </div>
+          </div>
+          <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+            <div class="px-4 py-3 bg-[#0d121c] border-b border-[#1e2738] flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-bold text-white">NHL League Cap Space Tracker</h3>
+              <span class="text-[11px] text-slate-400">Select any team to open multi-year cap sheet · ${escapeHtml(overview.source)}</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left font-mono text-xs tabular-nums border-collapse">
+                <thead>
+                  <tr class="bg-[#0c1018] border-b border-[#1e2738] text-[11px]">
+                    ${renderCapSortableTh('capOvNHL', 'name', 'Team', 'left', 'projectedCapSpace', 'asc')}
+                    ${renderCapSortableTh('capOvNHL', 'contracts', 'SPC', 'right', 'projectedCapSpace', 'desc', 'Standard Player Contracts (max 50)')}
+                    ${renderCapSortableTh('capOvNHL', 'currentCapHit', 'Current Hit', 'right', 'projectedCapSpace', 'desc')}
+                    ${renderCapSortableTh('capOvNHL', 'ltirCount', 'LTIR', 'right', 'projectedCapSpace', 'desc')}
+                    ${renderCapSortableTh('capOvNHL', 'maxLtir', 'Max LTIR', 'right', 'projectedCapSpace', 'desc')}
+                    ${renderCapSortableTh('capOvNHL', 'projectedCapHit', 'Projected Hit', 'right', 'projectedCapSpace', 'desc')}
+                    ${renderCapSortableTh('capOvNHL', 'projectedCapSpace', 'Projected Space', 'right', 'projectedCapSpace', 'desc')}
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[#182030]">
+                  ${sorted.map(t => `
+                    <tr onclick="openCapTeamSheet('NHL', '${escapeAttr(t.abbr)}')" class="hover:bg-[#141b29] cursor-pointer transition">
+                      <td class="py-2.5 px-3 font-sans">
+                        <div class="flex items-center gap-2.5">
+                          ${renderTeamLogo('NHL', { abbr: t.abbr }, 'w-5 h-5')}
+                          <span class="font-bold text-white">${escapeHtml(t.name)}</span>
+                          <span class="text-[11px] font-mono text-slate-400">${escapeHtml(t.abbr)}</span>
+                        </div>
+                      </td>
+                      <td class="py-2.5 px-2.5 text-right text-slate-300">${t.contracts}/50</td>
+                      <td class="py-2.5 px-2.5 text-right text-slate-200">${formatCapMoney(t.currentCapHit)}</td>
+                      <td class="py-2.5 px-2.5 text-right text-slate-400">${t.ltirCount}</td>
+                      <td class="py-2.5 px-2.5 text-right text-sky-400">${formatCapMoney(t.maxLtir)}</td>
+                      <td class="py-2.5 px-2.5 text-right font-semibold text-white">${formatCapMoney(t.projectedCapHit)}</td>
+                      <td class="py-2.5 px-3 text-right font-bold ${t.projectedCapSpace >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${formatCapMoney(t.projectedCapSpace)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      } else if (sport === 'NFL') {
+        const sorted = sortCapRows(filteredTeams, 'capOvNFL', 'capSpace', 'desc');
+        container.innerHTML = `
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
+              <p class="text-[11px] font-semibold text-slate-400">NFL Salary Cap</p>
+              <p class="text-xl font-mono font-bold text-white tabular-nums mt-1">${formatCapMoney(overview.salaryCap, true)}</p>
+            </div>
+            <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
+              <p class="text-[11px] font-semibold text-slate-400">Season</p>
+              <p class="text-xl font-mono font-bold text-emerald-400 mt-1">${escapeHtml(overview.season)}</p>
+            </div>
+            <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
+              <p class="text-[11px] font-semibold text-slate-400">Teams Tracked</p>
+              <p class="text-xl font-mono font-bold text-white tabular-nums mt-1">${teamsList.length}</p>
+            </div>
+          </div>
+          <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+            <div class="px-4 py-3 bg-[#0d121c] border-b border-[#1e2738] flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-bold text-white">NFL Team Salary Cap Space</h3>
+              <span class="text-[11px] text-slate-400">Click any team for full Spotrac-style active contracts &amp; dead cap · ${escapeHtml(overview.source)}</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left font-mono text-xs tabular-nums border-collapse">
+                <thead>
+                  <tr class="bg-[#0c1018] border-b border-[#1e2738] text-[11px]">
+                    ${renderCapSortableTh('capOvNFL', 'name', 'Team', 'left', 'capSpace', 'asc')}
+                    ${renderCapSortableTh('capOvNFL', 'capSpace', 'Cap Space', 'right', 'capSpace', 'desc')}
+                    ${renderCapSortableTh('capOvNFL', 'effectiveCapSpace', 'Effective Space', 'right', 'capSpace', 'desc')}
+                    ${renderCapSortableTh('capOvNFL', 'rosterCount', 'Roster', 'right', 'capSpace', 'desc')}
+                    ${renderCapSortableTh('capOvNFL', 'activeSpending', 'Active Cap', 'right', 'capSpace', 'desc')}
+                    ${renderCapSortableTh('capOvNFL', 'deadMoney', 'Dead Money', 'right', 'capSpace', 'desc')}
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[#182030]">
+                  ${sorted.map(t => `
+                    <tr onclick="openCapTeamSheet('NFL', '${escapeAttr(t.abbr)}')" class="hover:bg-[#141b29] cursor-pointer transition">
+                      <td class="py-2.5 px-3 font-sans">
+                        <div class="flex items-center gap-2.5">
+                          ${renderTeamLogo('NFL', { abbr: t.abbr }, 'w-5 h-5')}
+                          <span class="font-bold text-white">${escapeHtml(t.name)}</span>
+                          <span class="text-[11px] font-mono text-slate-400">${escapeHtml(t.abbr)}</span>
+                        </div>
+                      </td>
+                      <td class="py-2.5 px-2.5 text-right font-bold ${t.capSpace >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${formatCapMoney(t.capSpace)}</td>
+                      <td class="py-2.5 px-2.5 text-right ${t.effectiveCapSpace >= 0 ? 'text-slate-200' : 'text-rose-400'}">${formatCapMoney(t.effectiveCapSpace)}</td>
+                      <td class="py-2.5 px-2.5 text-right text-slate-300">${t.rosterCount}</td>
+                      <td class="py-2.5 px-2.5 text-right text-white">${formatCapMoney(t.activeSpending)}</td>
+                      <td class="py-2.5 px-3 text-right text-amber-300">${formatCapMoney(t.deadMoney)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      } else if (sport === 'NBA') {
+        const years = overview.years || [];
+        const sorted = sortCapRows(filteredTeams, 'capOvNBA', 'currentPayroll', 'desc');
+        container.innerHTML = `
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
+              <p class="text-[11px] font-semibold text-slate-400">Salary Cap</p>
+              <p class="text-xl font-mono font-bold text-white tabular-nums mt-1">${formatCapMoney(overview.salaryCap, true)}</p>
+            </div>
+            <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
+              <p class="text-[11px] font-semibold text-slate-400">Luxury Tax</p>
+              <p class="text-xl font-mono font-bold text-amber-300 tabular-nums mt-1">${formatCapMoney(overview.luxuryTax, true)}</p>
+            </div>
+            <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
+              <p class="text-[11px] font-semibold text-slate-400">1st Apron</p>
+              <p class="text-xl font-mono font-bold text-orange-300 tabular-nums mt-1">${formatCapMoney(overview.firstApron, true)}</p>
+            </div>
+            <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
+              <p class="text-[11px] font-semibold text-slate-400">2nd Apron</p>
+              <p class="text-xl font-mono font-bold text-rose-400 tabular-nums mt-1">${formatCapMoney(overview.secondApron, true)}</p>
+            </div>
+          </div>
+          <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+            <div class="px-4 py-3 bg-[#0d121c] border-b border-[#1e2738] flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-bold text-white">NBA Team Payroll &amp; Apron Matrix</h3>
+              <span class="text-[11px] text-slate-400">Click any franchise for player options &amp; guarantees · ${escapeHtml(overview.source)}</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left font-mono text-xs tabular-nums border-collapse">
+                <thead>
+                  <tr class="bg-[#0c1018] border-b border-[#1e2738] text-[11px]">
+                    ${renderCapSortableTh('capOvNBA', 'name', 'Team', 'left', 'currentPayroll', 'asc')}
+                    ${renderCapSortableTh('capOvNBA', 'capSpace', 'Cap Space', 'right', 'currentPayroll', 'desc')}
+                    ${renderCapSortableTh('capOvNBA', 'taxSpace', 'Tax Space', 'right', 'currentPayroll', 'desc')}
+                    ${renderCapSortableTh('capOvNBA', 'secondApronSpace', '2nd Apron Space', 'right', 'currentPayroll', 'desc')}
+                    ${years.slice(0, 5).map((y, idx) => `<th class="py-2 px-2.5 text-right text-slate-400 whitespace-nowrap">${escapeHtml(y)}${idx === 0 ? ' ★' : ''}</th>`).join('')}
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[#182030]">
+                  ${sorted.map(t => `
+                    <tr onclick="openCapTeamSheet('NBA', '${escapeAttr(t.abbr)}')" class="hover:bg-[#141b29] cursor-pointer transition">
+                      <td class="py-2.5 px-3 font-sans">
+                        <div class="flex items-center gap-2.5">
+                          ${renderTeamLogo('NBA', { abbr: t.abbr }, 'w-5 h-5')}
+                          <span class="font-bold text-white whitespace-nowrap">${escapeHtml(t.name)}</span>
+                        </div>
+                      </td>
+                      <td class="py-2.5 px-2.5 text-right font-bold ${t.capSpace >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${formatCapMoney(t.capSpace, true)}</td>
+                      <td class="py-2.5 px-2.5 text-right ${t.taxSpace >= 0 ? 'text-emerald-300' : 'text-amber-300'}">${formatCapMoney(t.taxSpace, true)}</td>
+                      <td class="py-2.5 px-2.5 text-right ${t.secondApronSpace >= 0 ? 'text-slate-200' : 'text-rose-400'}">${formatCapMoney(t.secondApronSpace, true)}</td>
+                      ${years.slice(0, 5).map((_, idx) => `<td class="py-2.5 px-2.5 text-right text-slate-200">${t.salaries?.[idx] ? formatCapMoney(t.salaries[idx], true) : '—'}</td>`).join('')}
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      } else {
+        const sorted = sortCapRows(filteredTeams, 'capOvMLB', 'payroll', 'desc');
+        container.innerHTML = `
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
+              <p class="text-[11px] font-semibold text-slate-400">MLB CBT Tax Threshold</p>
+              <p class="text-xl font-mono font-bold text-amber-300 tabular-nums mt-1">${formatCapMoney(overview.cbtThreshold, true)}</p>
+            </div>
+            <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
+              <p class="text-[11px] font-semibold text-slate-400">Season</p>
+              <p class="text-xl font-mono font-bold text-emerald-400 mt-1">${escapeHtml(overview.season)}</p>
+            </div>
+            <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4">
+              <p class="text-[11px] font-semibold text-slate-400">Clubs Tracked</p>
+              <p class="text-xl font-mono font-bold text-white tabular-nums mt-1">${teamsList.length}</p>
+            </div>
+          </div>
+          <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+            <div class="px-4 py-3 bg-[#0d121c] border-b border-[#1e2738] flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-bold text-white">MLB Club Payroll &amp; CBT Luxury Tax Space</h3>
+              <span class="text-[11px] text-slate-400">Click any club for 40-Man Roster &amp; Arbitration tiers · ${escapeHtml(overview.source)}</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left font-mono text-xs tabular-nums border-collapse">
+                <thead>
+                  <tr class="bg-[#0c1018] border-b border-[#1e2738] text-[11px]">
+                    ${renderCapSortableTh('capOvMLB', 'name', 'Team', 'left', 'payroll', 'asc')}
+                    ${renderCapSortableTh('capOvMLB', 'payroll', 'Active Payroll', 'right', 'payroll', 'desc')}
+                    ${renderCapSortableTh('capOvMLB', 'cbtSpace', 'CBT Space', 'right', 'payroll', 'desc')}
+                    ${renderCapSortableTh('capOvMLB', 'batAge', 'Bat Age', 'right', 'payroll', 'asc')}
+                    ${renderCapSortableTh('capOvMLB', 'pitAge', 'Pit Age', 'right', 'payroll', 'asc')}
+                    ${renderCapSortableTh('capOvMLB', 'allStars', 'All-Stars', 'right', 'payroll', 'desc')}
+                    <th class="py-2 px-3 text-left text-slate-400">Ballpark</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[#182030]">
+                  ${sorted.map(t => `
+                    <tr onclick="openCapTeamSheet('MLB', '${escapeAttr(t.abbr)}')" class="hover:bg-[#141b29] cursor-pointer transition">
+                      <td class="py-2.5 px-3 font-sans">
+                        <div class="flex items-center gap-2.5">
+                          ${renderTeamLogo('MLB', { abbr: t.abbr }, 'w-5 h-5')}
+                          <span class="font-bold text-white">${escapeHtml(t.name)}</span>
+                        </div>
+                      </td>
+                      <td class="py-2.5 px-2.5 text-right font-bold text-white">${formatCapMoney(t.payroll)}</td>
+                      <td class="py-2.5 px-2.5 text-right font-bold ${t.cbtSpace >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${formatCapMoney(t.cbtSpace)}</td>
+                      <td class="py-2.5 px-2.5 text-right text-slate-300">${t.batAge ?? '-'}</td>
+                      <td class="py-2.5 px-2.5 text-right text-slate-300">${t.pitAge ?? '-'}</td>
+                      <td class="py-2.5 px-2.5 text-right text-amber-300">${t.allStars ?? 0}</td>
+                      <td class="py-2.5 px-3 font-sans text-slate-400">${escapeHtml(t.stadium || '-')}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      }
+      return;
+    }
+
+    // TEAM CAP SHEET SUB-VIEW
+    const selectedAbbr = appState.capState.selectedTeam[sport] || getDefaultCapTeamForSport(sport);
+    const matchedOverview = teamsList.find(t => teamAbbrMatches(t.abbr, selectedAbbr)) || teamsList[0];
+    const targetAbbr = matchedOverview?.abbr || selectedAbbr;
+    appState.capState.selectedTeam[sport] = targetAbbr;
+
+    if (!appState.capState.cache[`${sport.toLowerCase()}Team`][targetAbbr.toUpperCase()]) {
+      renderLoading(`Loading ${targetAbbr} multi-year ${sport} salary cap sheet...`);
+    }
+    const sheet = await loadCapTeamSheet(sport, targetAbbr);
+    if (appState.capSport !== sport || appState.capState.subView !== 'team') return;
+    updateCapToolbarControls(sport, teamsList);
+
+    const scopeKey = `${sport}:${targetAbbr}`;
+    const excludedMap = appState.capState.simExcluded[scopeKey] || {};
+
+    if (sport === 'NHL') {
+      const t = sheet.team || {};
+      const years = sheet.years || [];
+      let simRelief = 0;
+      (sheet.sections || []).forEach(sec => {
+        (sec.players || []).forEach(p => {
+          const pKey = `${sec.title}:${p.name}`;
+          if (excludedMap[pKey]) simRelief += Number(p.capHit || 0);
+        });
+      });
+      const adjProjectedHit = Math.max(0, (t.projectedCapHit || 0) - simRelief);
+      const adjProjectedSpace = (t.projectedCapSpace || 0) + simRelief;
+
+      container.innerHTML = `
+        <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              ${renderTeamLogo('NHL', { abbr: t.abbr }, 'w-11 h-11')}
+              <div>
+                <h3 class="font-display text-2xl font-extrabold text-white uppercase tracking-tight">${escapeHtml(t.name)} Cap Sheet</h3>
+                <p class="text-xs text-slate-400">NHL ${escapeHtml(sheet.season)} · Ceiling ${formatCapMoney(sheet.salaryCap, true)} · Floor ${formatCapMoney(sheet.capFloor, true)} · ${escapeHtml(sheet.source)}</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 text-xs font-mono text-slate-300">
+              <span>Contracts: <strong class="text-white">${t.contracts || 0}/50</strong></span>
+              <span class="text-slate-600">·</span>
+              <span>Roster: <strong class="text-white">${t.rosterCount || 0}/23</strong></span>
+              <span class="text-slate-600">·</span>
+              <span>Retained: <strong class="text-white">${t.retainedContracts || 0}/3</strong></span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="bg-[#090c12] border border-[#1e2738] rounded-lg p-3.5">
+              <p class="text-[11px] text-slate-400">${simRelief > 0 ? 'Simulated Cap Hit' : 'Projected Cap Hit'}</p>
+              <p class="text-lg sm:text-xl font-mono font-bold text-white tabular-nums mt-0.5">${formatCapMoney(adjProjectedHit)}</p>
+            </div>
+            <div class="bg-[#090c12] border border-[#1e2738] rounded-lg p-3.5">
+              <p class="text-[11px] text-slate-400">${simRelief > 0 ? 'Simulated Cap Space' : 'Projected Cap Space'}</p>
+              <p class="text-lg sm:text-xl font-mono font-bold tabular-nums mt-0.5 ${adjProjectedSpace >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${formatCapMoney(adjProjectedSpace)}</p>
+            </div>
+            <div class="bg-[#090c12] border border-[#1e2738] rounded-lg p-3.5">
+              <p class="text-[11px] text-slate-400">Current Cap Hit</p>
+              <p class="text-lg sm:text-xl font-mono font-bold text-slate-200 tabular-nums mt-0.5">${formatCapMoney(t.currentCapHit)}</p>
+            </div>
+            <div class="bg-[#090c12] border border-[#1e2738] rounded-lg p-3.5">
+              <p class="text-[11px] text-slate-400">LTIR / Max Pool</p>
+              <p class="text-lg sm:text-xl font-mono font-bold text-sky-400 tabular-nums mt-0.5">${t.injuries || 0} · ${formatCapMoney(t.maxLtir || 0, true)}</p>
+            </div>
+          </div>
+
+          ${renderCapProgressBar(adjProjectedHit, sheet.salaryCap, `Used: ${formatCapMoney(adjProjectedHit, true)}`, `Ceiling: ${formatCapMoney(sheet.salaryCap, true)}`)}
+        </div>
+
+        ${renderCapSimBanner(scopeKey, excludedMap, simRelief, 'Armchair GM Cap Relief')}
+
+        ${(sheet.sections || []).map((sec, sIdx) => {
+          const filteredPlayers = (sec.players || []).filter(p =>
+            !query || `${p.name} ${p.pos} ${p.clause} ${p.expiresAs}`.toLowerCase().includes(query)
+          );
+          if (filteredPlayers.length === 0) return '';
+          const tKey = `nhlSec:${targetAbbr}:${sIdx}`;
+          const sortedPlayers = sortCapRows(filteredPlayers, tKey, 'capHit', 'desc');
+          return `
+            <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+              <div class="px-4 py-2.5 bg-[#0d121c] border-b border-[#1e2738] flex items-center justify-between">
+                <h4 class="text-xs font-bold text-white uppercase tracking-wide">${escapeHtml(sec.title)} (${sortedPlayers.length})</h4>
+                <span class="text-[11px] font-mono text-slate-400">Toggle box to simulate trade/waiver relief</span>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left font-mono text-xs tabular-nums border-collapse">
+                  <thead>
+                    <tr class="bg-[#0c1018] border-b border-[#1e2738] text-[11px]">
+                      <th class="py-2 px-2.5 text-center text-slate-400 w-9" title="Armchair GM Toggle">GM</th>
+                      <th class="py-2 px-2 text-slate-400">#</th>
+                      ${renderCapSortableTh(tKey, 'name', 'Player', 'left', 'capHit', 'asc')}
+                      <th class="py-2 px-2 text-left text-slate-400">Clause</th>
+                      ${renderCapSortableTh(tKey, 'pos', 'Pos', 'left', 'capHit', 'asc')}
+                      ${renderCapSortableTh(tKey, 'age', 'Age', 'right', 'capHit', 'asc')}
+                      <th class="py-2 px-2 text-left text-slate-400">Exp</th>
+                      ${years.map((y, idx) => idx === 0
+                        ? renderCapSortableTh(tKey, 'capHit', y, 'right', 'capHit', 'desc')
+                        : `<th class="py-2 px-2.5 text-right text-slate-400 whitespace-nowrap">${escapeHtml(y)}</th>`
+                      ).join('')}
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-[#182030]">
+                    ${sortedPlayers.map(p => {
+                      const pKey = `${sec.title}:${p.name}`;
+                      const isOut = Boolean(excludedMap[pKey]);
+                      return `
+                        <tr class="hover:bg-[#141b29] ${isOut ? 'opacity-45 bg-rose-500/5' : ''}">
+                          <td class="py-2 px-2.5 text-center">
+                            <input type="checkbox" ${!isOut ? 'checked' : ''} onchange="toggleCapSimPlayer('${escapeAttr(scopeKey)}', '${escapeAttr(pKey)}')" class="w-3.5 h-3.5 accent-emerald-500 cursor-pointer" title="Include in cap hit (uncheck to simulate move)" />
+                          </td>
+                          <td class="py-2 px-2 text-slate-500">${escapeHtml(p.number || '-')}</td>
+                          <td class="py-2 px-2.5 font-sans font-bold text-white whitespace-nowrap">${escapeHtml(p.name)}</td>
+                          <td class="py-2 px-2 text-[11px] font-bold ${p.clause ? 'text-amber-300' : 'text-slate-600'}">${escapeHtml(p.clause || '—')}</td>
+                          <td class="py-2 px-2 text-slate-300">${escapeHtml(p.pos || '-')}</td>
+                          <td class="py-2 px-2 text-right text-slate-300">${p.age ?? '-'}</td>
+                          <td class="py-2 px-2 text-[11px] font-bold ${p.expiresAs === 'UFA' ? 'text-amber-300' : p.expiresAs === 'RFA' ? 'text-sky-400' : 'text-slate-400'}">${escapeHtml(p.expiresAs || '-')}</td>
+                          ${years.map((_, yIdx) => {
+                            const val = p.salaries?.[yIdx];
+                            return `<td class="py-2 px-2.5 text-right whitespace-nowrap ${yIdx === 0 ? 'font-bold text-emerald-400' : val ? 'text-slate-200' : 'text-slate-600'}">${val ? formatCapMoney(val) : '—'}</td>`;
+                          }).join('')}
+                        </tr>
+                      `;
+                    }).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          `;
+        }).join('')}
+
+        ${Array.isArray(sheet.draftPicks) && sheet.draftPicks.length > 0 ? `
+          <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+            <div class="px-4 py-2.5 bg-[#0d121c] border-b border-[#1e2738] flex items-center justify-between">
+              <h4 class="text-xs font-bold text-white uppercase tracking-wide">Draft Pick Inventory</h4>
+              <span class="text-[11px] font-mono text-slate-400">Rounds 1–7</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left font-mono text-xs tabular-nums border-collapse">
+                <thead>
+                  <tr class="bg-[#0c1018] border-b border-[#1e2738] text-[11px] text-slate-400">
+                    <th class="py-2 px-3">Year</th>
+                    <th class="py-2 px-2.5">Rd 1</th>
+                    <th class="py-2 px-2.5">Rd 2</th>
+                    <th class="py-2 px-2.5">Rd 3</th>
+                    <th class="py-2 px-2.5">Rd 4</th>
+                    <th class="py-2 px-2.5">Rd 5</th>
+                    <th class="py-2 px-2.5">Rd 6</th>
+                    <th class="py-2 px-2.5">Rd 7</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[#182030]">
+                  ${sheet.draftPicks.map(dp => `
+                    <tr class="hover:bg-[#141b29]">
+                      <td class="py-2 px-3 font-bold text-white">${escapeHtml(dp.season)}</td>
+                      ${(dp.rounds || []).map(rd => `<td class="py-2 px-2.5 text-slate-300">${escapeHtml(rd || '—')}</td>`).join('')}
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ` : ''}
+      `;
+    } else if (sport === 'NFL') {
+      const t = sheet.team || {};
+      const activePlayers = sheet.activePlayers || [];
+      let simSavings = 0;
+      activePlayers.forEach(p => {
+        if (excludedMap[p.name]) {
+          simSavings += Number(p.capSavingsCut || (p.capNumber - p.deadMoneyCut) || 0);
+        }
+      });
+      const adjCapSpace = (t.capSpace || 0) + simSavings;
+      const adjActiveSpending = Math.max(0, (t.activeSpending || 0) - simSavings);
+      const filteredActive = activePlayers.filter(p => !query || p.name.toLowerCase().includes(query));
+      const sortedActive = sortCapRows(filteredActive, `nflActive:${targetAbbr}`, 'capNumber', 'desc');
+      const deadPlayers = (sheet.deadMoneyPlayers || []).filter(p => !query || p.name.toLowerCase().includes(query));
+
+      container.innerHTML = `
+        <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              ${renderTeamLogo('NFL', { abbr: t.abbr }, 'w-11 h-11')}
+              <div>
+                <h3 class="font-display text-2xl font-extrabold text-white uppercase tracking-tight">${escapeHtml(t.name)} Salary Cap</h3>
+                <p class="text-xs text-slate-400">NFL ${escapeHtml(sheet.season)} · League Cap ${formatCapMoney(sheet.salaryCap, true)} · Roster ${t.rosterCount || 0} · ${escapeHtml(sheet.source)}</p>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 text-xs font-mono text-slate-300">
+              <span>Offense: <strong class="text-white">${formatCapMoney(t.offenseCap || 0, true)}</strong></span>
+              <span class="text-slate-600">·</span>
+              <span>Defense: <strong class="text-white">${formatCapMoney(t.defenseCap || 0, true)}</strong></span>
+              <span class="text-slate-600">·</span>
+              <span>Special: <strong class="text-white">${formatCapMoney(t.specialCap || 0, true)}</strong></span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="bg-[#090c12] border border-[#1e2738] rounded-lg p-3.5">
+              <p class="text-[11px] text-slate-400">${simSavings !== 0 ? 'Simulated Cap Space' : 'Top-51 Cap Space'}</p>
+              <p class="text-lg sm:text-xl font-mono font-bold tabular-nums mt-0.5 ${adjCapSpace >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${formatCapMoney(adjCapSpace)}</p>
+            </div>
+            <div class="bg-[#090c12] border border-[#1e2738] rounded-lg p-3.5">
+              <p class="text-[11px] text-slate-400">Effective Cap Space</p>
+              <p class="text-lg sm:text-xl font-mono font-bold tabular-nums mt-0.5 ${(t.effectiveCapSpace + simSavings) >= 0 ? 'text-slate-200' : 'text-rose-400'}">${formatCapMoney((t.effectiveCapSpace || 0) + simSavings)}</p>
+            </div>
+            <div class="bg-[#090c12] border border-[#1e2738] rounded-lg p-3.5">
+              <p class="text-[11px] text-slate-400">Active Spending</p>
+              <p class="text-lg sm:text-xl font-mono font-bold text-white tabular-nums mt-0.5">${formatCapMoney(adjActiveSpending)}</p>
+            </div>
+            <div class="bg-[#090c12] border border-[#1e2738] rounded-lg p-3.5">
+              <p class="text-[11px] text-slate-400">Dead Money</p>
+              <p class="text-lg sm:text-xl font-mono font-bold text-amber-300 tabular-nums mt-0.5">${formatCapMoney(t.deadMoney || 0)}</p>
+            </div>
+          </div>
+
+          ${renderCapProgressBar(adjActiveSpending + (t.deadMoney || 0), sheet.salaryCap, `Committed: ${formatCapMoney(adjActiveSpending + (t.deadMoney || 0), true)}`, `Cap: ${formatCapMoney(sheet.salaryCap, true)}`)}
+        </div>
+
+        ${renderCapSimBanner(scopeKey, excludedMap, simSavings, 'Pre-June 1 Cut Net Savings')}
+
+        <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+          <div class="px-4 py-2.5 bg-[#0d121c] border-b border-[#1e2738] flex flex-wrap items-center justify-between gap-2">
+            <h4 class="text-xs font-bold text-white uppercase tracking-wide">Active Contracted Players (${sortedActive.length})</h4>
+            <span class="text-[11px] font-mono text-slate-400">Uncheck box to simulate Pre-June 1 Cut cap savings</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left font-mono text-xs tabular-nums border-collapse">
+              <thead>
+                <tr class="bg-[#0c1018] border-b border-[#1e2738] text-[11px]">
+                  <th class="py-2 px-2.5 text-center text-slate-400 w-9">GM</th>
+                  ${renderCapSortableTh(`nflActive:${targetAbbr}`, 'name', 'Player', 'left', 'capNumber', 'asc')}
+                  ${renderCapSortableTh(`nflActive:${targetAbbr}`, 'baseSalary', 'Base', 'right', 'capNumber', 'desc')}
+                  ${renderCapSortableTh(`nflActive:${targetAbbr}`, 'signingBonus', 'Prorated Bonus', 'right', 'capNumber', 'desc')}
+                  ${renderCapSortableTh(`nflActive:${targetAbbr}`, 'rosterBonus', 'Roster Bonus', 'right', 'capNumber', 'desc')}
+                  ${renderCapSortableTh(`nflActive:${targetAbbr}`, 'guaranteedSalary', 'Guaranteed', 'right', 'capNumber', 'desc')}
+                  ${renderCapSortableTh(`nflActive:${targetAbbr}`, 'capNumber', 'Cap Hit', 'right', 'capNumber', 'desc')}
+                  ${renderCapSortableTh(`nflActive:${targetAbbr}`, 'deadMoneyCut', 'Cut Dead', 'right', 'capNumber', 'desc')}
+                  ${renderCapSortableTh(`nflActive:${targetAbbr}`, 'capSavingsCut', 'Cut Savings', 'right', 'capNumber', 'desc')}
+                  ${renderCapSortableTh(`nflActive:${targetAbbr}`, 'capSavingsTrade', 'Trade Savings', 'right', 'capNumber', 'desc')}
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[#182030]">
+                ${sortedActive.map(p => {
+                  const isOut = Boolean(excludedMap[p.name]);
+                  return `
+                    <tr class="hover:bg-[#141b29] ${isOut ? 'opacity-45 bg-rose-500/5' : ''}">
+                      <td class="py-2 px-2.5 text-center">
+                        <input type="checkbox" ${!isOut ? 'checked' : ''} onchange="toggleCapSimPlayer('${escapeAttr(scopeKey)}', '${escapeAttr(p.name)}')" class="w-3.5 h-3.5 accent-emerald-500 cursor-pointer" />
+                      </td>
+                      <td class="py-2 px-2.5 font-sans font-bold text-white whitespace-nowrap">${escapeHtml(p.name)}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${formatCapMoney(p.baseSalary, true)}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${formatCapMoney(p.signingBonus, true)}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-400">${formatCapMoney(p.rosterBonus, true)}</td>
+                      <td class="py-2 px-2.5 text-right text-sky-300">${formatCapMoney(p.guaranteedSalary, true)}</td>
+                      <td class="py-2 px-2.5 text-right font-bold text-white">${formatCapMoney(p.capNumber)}</td>
+                      <td class="py-2 px-2.5 text-right text-amber-300">${formatCapMoney(p.deadMoneyCut, true)}</td>
+                      <td class="py-2 px-2.5 text-right font-semibold ${p.capSavingsCut >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${formatCapSignedMoney(p.capSavingsCut, true)}</td>
+                      <td class="py-2 px-3 text-right ${p.capSavingsTrade >= 0 ? 'text-emerald-300' : 'text-rose-400'}">${formatCapSignedMoney(p.capSavingsTrade, true)}</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        ${deadPlayers.length > 0 ? `
+          <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+            <div class="px-4 py-2.5 bg-[#0d121c] border-b border-[#1e2738] flex items-center justify-between">
+              <h4 class="text-xs font-bold text-amber-300 uppercase tracking-wide">Dead Money Charges (${deadPlayers.length})</h4>
+              <span class="text-xs font-mono text-amber-300 tabular-nums">Total: ${formatCapMoney(t.deadMoney || 0)}</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 divide-y sm:divide-y-0 sm:gap-px bg-[#182030]">
+              ${deadPlayers.map(dp => `
+                <div class="bg-[#101520] px-4 py-2.5 flex items-center justify-between text-xs">
+                  <span class="font-semibold text-slate-200 truncate pr-2">${escapeHtml(dp.name)}</span>
+                  <span class="font-mono font-bold text-amber-300 tabular-nums shrink-0">${formatCapMoney(dp.capNumber)}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+      `;
+    } else if (sport === 'NBA') {
+      const t = sheet.team || {};
+      const years = sheet.years || [];
+      const players = sheet.players || [];
+      let simRelief = 0;
+      players.forEach(p => {
+        if (excludedMap[p.name]) simRelief += Number(p.capHit || 0);
+      });
+      const adjPayroll = Math.max(0, (t.currentPayroll || 0) - simRelief);
+      const adjCapSpace = (sheet.salaryCap || 0) - adjPayroll;
+      const adjTaxSpace = (sheet.luxuryTax || 0) - adjPayroll;
+      const adjSecondApron = (sheet.secondApron || 0) - adjPayroll;
+      const filteredPlayers = players.filter(p => !query || `${p.name} ${p.signedUsing}`.toLowerCase().includes(query));
+      const sortedPlayers = sortCapRows(filteredPlayers, `nbaCap:${targetAbbr}`, 'capHit', 'desc');
+
+      container.innerHTML = `
+        <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              ${renderTeamLogo('NBA', { abbr: t.abbr }, 'w-11 h-11')}
+              <div>
+                <h3 class="font-display text-2xl font-extrabold text-white uppercase tracking-tight">${escapeHtml(t.name)} Payroll &amp; Aprons</h3>
+                <p class="text-xs text-slate-400">NBA ${escapeHtml(sheet.season)} · Cap ${formatCapMoney(sheet.salaryCap, true)} · Tax ${formatCapMoney(sheet.luxuryTax, true)} · 2nd Apron ${formatCapMoney(sheet.secondApron, true)}</p>
+              </div>
+            </div>
+            <span class="text-[11px] font-mono text-slate-400">${escapeHtml(sheet.source)}</span>
+          </div>
+
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="bg-[#090c12] border border-[#1e2738] rounded-lg p-3.5">
+              <p class="text-[11px] text-slate-400">${simRelief > 0 ? 'Simulated Payroll' : 'Active Payroll'}</p>
+              <p class="text-lg sm:text-xl font-mono font-bold text-white tabular-nums mt-0.5">${formatCapMoney(adjPayroll)}</p>
+            </div>
+            <div class="bg-[#090c12] border border-[#1e2738] rounded-lg p-3.5">
+              <p class="text-[11px] text-slate-400">Cap Space ($166M)</p>
+              <p class="text-lg sm:text-xl font-mono font-bold tabular-nums mt-0.5 ${adjCapSpace >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${formatCapMoney(adjCapSpace)}</p>
+            </div>
+            <div class="bg-[#090c12] border border-[#1e2738] rounded-lg p-3.5">
+              <p class="text-[11px] text-slate-400">Tax Space ($201.7M)</p>
+              <p class="text-lg sm:text-xl font-mono font-bold tabular-nums mt-0.5 ${adjTaxSpace >= 0 ? 'text-emerald-300' : 'text-amber-300'}">${formatCapMoney(adjTaxSpace)}</p>
+            </div>
+            <div class="bg-[#090c12] border border-[#1e2738] rounded-lg p-3.5">
+              <p class="text-[11px] text-slate-400">2nd Apron Space</p>
+              <p class="text-lg sm:text-xl font-mono font-bold tabular-nums mt-0.5 ${adjSecondApron >= 0 ? 'text-slate-200' : 'text-rose-400'}">${formatCapMoney(adjSecondApron)}</p>
+            </div>
+          </div>
+
+          ${renderCapProgressBar(adjPayroll, sheet.secondApron, `Payroll: ${formatCapMoney(adjPayroll, true)}`, `2nd Apron: ${formatCapMoney(sheet.secondApron, true)}`)}
+        </div>
+
+        ${renderCapSimBanner(scopeKey, excludedMap, simRelief, 'Simulated Salary Relief')}
+
+        <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+          <div class="px-4 py-2.5 bg-[#0d121c] border-b border-[#1e2738] flex flex-wrap items-center justify-between gap-2">
+            <h4 class="text-xs font-bold text-white uppercase tracking-wide">Multi-Year Player Contracts (${sortedPlayers.length})</h4>
+            <div class="flex items-center gap-3 text-[11px] font-mono text-slate-400">
+              <span><strong class="text-sky-400">PO</strong> Player Opt</span>
+              <span><strong class="text-emerald-400">TO</strong> Team Opt</span>
+              <span><strong class="text-amber-300">ETO</strong> Early Term</span>
+              <span><strong class="text-slate-400">NG</strong> Non-Guar</span>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left font-mono text-xs tabular-nums border-collapse">
+              <thead>
+                <tr class="bg-[#0c1018] border-b border-[#1e2738] text-[11px]">
+                  <th class="py-2 px-2.5 text-center text-slate-400 w-9">GM</th>
+                  ${renderCapSortableTh(`nbaCap:${targetAbbr}`, 'name', 'Player', 'left', 'capHit', 'asc')}
+                  ${renderCapSortableTh(`nbaCap:${targetAbbr}`, 'age', 'Age', 'right', 'capHit', 'asc')}
+                  ${years.map((y, idx) => idx === 0
+                    ? renderCapSortableTh(`nbaCap:${targetAbbr}`, 'capHit', y, 'right', 'capHit', 'desc')
+                    : `<th class="py-2 px-2.5 text-right text-slate-400 whitespace-nowrap">${escapeHtml(y)}</th>`
+                  ).join('')}
+                  <th class="py-2 px-2.5 text-left text-slate-400 whitespace-nowrap">Signed Using</th>
+                  ${renderCapSortableTh(`nbaCap:${targetAbbr}`, 'guaranteed', 'Guaranteed', 'right', 'capHit', 'desc')}
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[#182030]">
+                ${sortedPlayers.map(p => {
+                  const isOut = Boolean(excludedMap[p.name]);
+                  const optColors = { PO: 'text-sky-400', TO: 'text-emerald-400', ETO: 'text-amber-300', NG: 'text-slate-400' };
+                  return `
+                    <tr class="hover:bg-[#141b29] ${isOut ? 'opacity-45 bg-rose-500/5' : ''}">
+                      <td class="py-2 px-2.5 text-center">
+                        <input type="checkbox" ${!isOut ? 'checked' : ''} onchange="toggleCapSimPlayer('${escapeAttr(scopeKey)}', '${escapeAttr(p.name)}')" class="w-3.5 h-3.5 accent-emerald-500 cursor-pointer" />
+                      </td>
+                      <td class="py-2 px-2.5 font-sans font-bold text-white whitespace-nowrap">${escapeHtml(p.name)}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${p.age ?? '-'}</td>
+                      ${years.map((_, yIdx) => {
+                        const entry = p.yearEntries?.[yIdx];
+                        if (!entry || !entry.amount) return `<td class="py-2 px-2.5 text-right text-slate-600">—</td>`;
+                        const optTag = entry.option ? ` <span class="text-[10px] font-bold ${optColors[entry.option] || 'text-slate-400'}">${entry.option}</span>` : '';
+                        return `<td class="py-2 px-2.5 text-right whitespace-nowrap ${yIdx === 0 ? 'font-bold text-white' : 'text-slate-200'}">${formatCapMoney(entry.amount, true)}${optTag}</td>`;
+                      }).join('')}
+                      <td class="py-2 px-2.5 font-sans text-slate-400 whitespace-nowrap">${escapeHtml(p.signedUsing || '—')}</td>
+                      <td class="py-2 px-3 text-right font-bold text-emerald-400">${formatCapMoney(p.guaranteed, true)}</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    } else {
+      // MLB
+      const t = sheet.team || {};
+      const roster = sheet.rosterPlayers || [];
+      const filteredRoster = roster.filter(p =>
+        !query || `${p.name} ${p.pos} ${p.contractTier}`.toLowerCase().includes(query)
+      );
+      const sortedRoster = sortCapRows(filteredRoster, `mlbRoster:${targetAbbr}`, 'serviceYrs', 'desc');
+      const vetCount = roster.filter(p => p.contractTier.startsWith('Veteran')).length;
+      const arbCount = roster.filter(p => p.contractTier.startsWith('Arbitration')).length;
+      const preArbCount = roster.filter(p => p.contractTier === 'Pre-Arb').length;
+
+      container.innerHTML = `
+        <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              ${renderTeamLogo('MLB', { abbr: t.abbr }, 'w-11 h-11')}
+              <div>
+                <h3 class="font-display text-2xl font-extrabold text-white uppercase tracking-tight">${escapeHtml(t.name)} Payroll &amp; 40-Man</h3>
+                <p class="text-xs text-slate-400">MLB ${escapeHtml(sheet.season)} · ${escapeHtml(t.stadium || '')} · CBT Line ${formatCapMoney(sheet.cbtThreshold, true)} · ${escapeHtml(sheet.source)}</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-3 text-xs font-mono text-slate-300">
+              <span>Vet/FA: <strong class="text-amber-300">${vetCount}</strong></span>
+              <span class="text-slate-600">·</span>
+              <span>Arb: <strong class="text-sky-400">${arbCount}</strong></span>
+              <span class="text-slate-600">·</span>
+              <span>Pre-Arb: <strong class="text-emerald-400">${preArbCount}</strong></span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="bg-[#090c12] border border-[#1e2738] rounded-lg p-3.5">
+              <p class="text-[11px] text-slate-400">Estimated 2026 Payroll</p>
+              <p class="text-lg sm:text-xl font-mono font-bold text-white tabular-nums mt-0.5">${formatCapMoney(t.payroll)}</p>
+            </div>
+            <div class="bg-[#090c12] border border-[#1e2738] rounded-lg p-3.5">
+              <p class="text-[11px] text-slate-400">CBT Tax Space ($244M)</p>
+              <p class="text-lg sm:text-xl font-mono font-bold tabular-nums mt-0.5 ${t.cbtSpace >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${formatCapMoney(t.cbtSpace)}</p>
+            </div>
+            <div class="bg-[#090c12] border border-[#1e2738] rounded-lg p-3.5">
+              <p class="text-[11px] text-slate-400">Avg Age (Bat / Pit)</p>
+              <p class="text-lg sm:text-xl font-mono font-bold text-slate-200 tabular-nums mt-0.5">${t.batAge ?? '-'} / ${t.pitAge ?? '-'}</p>
+            </div>
+            <div class="bg-[#090c12] border border-[#1e2738] rounded-lg p-3.5">
+              <p class="text-[11px] text-slate-400">40-Man Roster</p>
+              <p class="text-lg sm:text-xl font-mono font-bold text-white tabular-nums mt-0.5">${roster.length}/40</p>
+            </div>
+          </div>
+
+          ${renderCapProgressBar(t.payroll || 0, sheet.cbtThreshold, `Payroll: ${formatCapMoney(t.payroll || 0, true)}`, `CBT Tax Line: ${formatCapMoney(sheet.cbtThreshold, true)}`)}
+        </div>
+
+        <div class="bg-[#101520] border border-[#1e2738] rounded-xl overflow-hidden">
+          <div class="px-4 py-2.5 bg-[#0d121c] border-b border-[#1e2738] flex flex-wrap items-center justify-between gap-2">
+            <h4 class="text-xs font-bold text-white uppercase tracking-wide">40-Man Roster &amp; Arbitration Control (${sortedRoster.length})</h4>
+            <span class="text-[11px] font-mono text-slate-400">Click column headers to sort</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left font-mono text-xs tabular-nums border-collapse">
+              <thead>
+                <tr class="bg-[#0c1018] border-b border-[#1e2738] text-[11px]">
+                  <th class="py-2 px-3 text-slate-400">#</th>
+                  ${renderCapSortableTh(`mlbRoster:${targetAbbr}`, 'name', 'Player', 'left', 'serviceYrs', 'asc')}
+                  ${renderCapSortableTh(`mlbRoster:${targetAbbr}`, 'pos', 'Pos', 'left', 'serviceYrs', 'asc')}
+                  ${renderCapSortableTh(`mlbRoster:${targetAbbr}`, 'age', 'Age', 'right', 'serviceYrs', 'asc')}
+                  <th class="py-2 px-2.5 text-left text-slate-400">Roster Status</th>
+                  ${renderCapSortableTh(`mlbRoster:${targetAbbr}`, 'debutYear', 'MLB Debut', 'right', 'serviceYrs', 'asc')}
+                  ${renderCapSortableTh(`mlbRoster:${targetAbbr}`, 'serviceYrs', 'Service Yrs', 'right', 'serviceYrs', 'desc')}
+                  ${renderCapSortableTh(`mlbRoster:${targetAbbr}`, 'contractTier', 'Contract Tier', 'left', 'serviceYrs', 'desc')}
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[#182030]">
+                ${sortedRoster.map(p => {
+                  const tierColor = p.contractTier.startsWith('Veteran') ? 'text-amber-300' : p.contractTier.startsWith('Arbitration') ? 'text-sky-400' : 'text-emerald-400';
+                  return `
+                    <tr class="hover:bg-[#141b29]">
+                      <td class="py-2 px-3 text-slate-500">${escapeHtml(p.jersey || '-')}</td>
+                      <td class="py-2 px-2.5 font-sans font-bold text-white whitespace-nowrap">${escapeHtml(p.name)}</td>
+                      <td class="py-2 px-2.5 text-slate-300">${escapeHtml(p.pos)}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${p.age ?? '-'}</td>
+                      <td class="py-2 px-2.5 font-sans text-slate-400">${escapeHtml(p.status)}</td>
+                      <td class="py-2 px-2.5 text-right text-slate-300">${escapeHtml(p.debutYear)}</td>
+                      <td class="py-2 px-2.5 text-right font-bold text-white">${p.serviceYrs}y</td>
+                      <td class="py-2 px-3 font-sans font-bold ${tierColor} whitespace-nowrap">${escapeHtml(p.contractTier)}</td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+  } catch (err) {
+    container.innerHTML = `
+      <div class="bg-[#101520] border border-rose-500/35 rounded-xl p-6 space-y-3">
+        <p class="text-sm font-bold text-white">Unable to Load ${escapeHtml(sport)} Cap Data</p>
+        <p class="text-xs text-slate-400">${escapeHtml(err?.message || 'Upstream salary cap data temporarily unavailable.')}</p>
+        <button type="button" onclick="renderCapView()" class="px-4 py-2 rounded-lg bg-white text-slate-950 text-xs font-bold hover:bg-slate-200 transition">Retry</button>
+      </div>
+    `;
+  }
+}
+
+window.gamePlanApp = {
+  getLocalProfilesSnapshot: () => ({
+    users: appState.users.map(u => normalizeUserProfile(u)),
+    activeUserId: appState.activeUserId,
+  }),
+  applyCloudProfiles: ({ users, activeUserId }) => {
+    if (!Array.isArray(users) || users.length === 0) return;
+    appState.users = users.map((u, idx) => normalizeUserProfile(u, idx));
+    const matched = appState.users.find(u => u.id === activeUserId) || appState.users[0];
+    appState.activeUserId = matched.id;
+    appState.editingUserId = null;
+    appState.confirmingClearHistory = false;
+    syncActiveUserToAppState();
+    syncActiveLeagueSelectionsToVisible();
+    saveProfilesToStorage();
+
+    renderHeaderUserSelect();
+    updateHeaderRecordText();
+    renderSportTabsAllViews();
+    populateSportSelects();
+    populateTeamDropdown();
+    rebuildGamesForActiveUser();
+    renderAll();
+    if (appState.activeMainView === 'settings') {
+      renderSettingsView();
+    } else {
+      renderCloudSyncUi();
+    }
+  },
+  switchActiveUserFromCloud: (userId) => {
+    const target = appState.users.find(u => u.id === userId);
+    if (!target || target.id === appState.activeUserId) return;
+    appState.activeUserId = target.id;
+    appState.editingUserId = null;
+    appState.confirmingClearHistory = false;
+    syncActiveUserToAppState();
+    syncActiveLeagueSelectionsToVisible();
+    saveProfilesToStorage();
+    renderHeaderUserSelect();
+    updateHeaderRecordText();
+    renderSportTabsAllViews();
+    populateSportSelects();
+    populateTeamDropdown();
+    rebuildGamesForActiveUser();
+    renderAll();
+    if (appState.activeMainView === 'settings') renderSettingsView();
+  },
+  renderCloudSyncUi,
+  showToast,
+};
+
+/****************************************************************************
  * 12. INITIALIZATION BOOTSTRAP
  ****************************************************************************/
 window.addEventListener('DOMContentLoaded', () => {
   loadProfiles();
+  registerServiceWorker();
+  renderPwaInstallUi();
+  updateOnlineStatusBanner();
   renderHeaderUserSelect();
+  renderCloudSyncUi();
   renderSportTabsAllViews();
   updateHeaderRecordText();
   populateSportSelects();
@@ -8713,4 +10337,5 @@ window.addEventListener('DOMContentLoaded', () => {
   });
   syncAllData(false);
 });
+
 

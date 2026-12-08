@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180">
+  <rect width="180" height="180" rx="38" fill="#090c12"/>
+  <rect x="8" y="8" width="164" height="164" rx="32" fill="#101520" stroke="#e11d48" stroke-width="5"/>
+  <text x="90" y="112" font-family="system-ui,-apple-system,sans-serif" font-weight="900" font-size="68" text-anchor="middle" letter-spacing="-3">
+    <tspan fill="#ffffff">G</tspan><tspan fill="#10b981">P</tspan>
+  </text>
+</svg>

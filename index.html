@@ -6,11 +6,14 @@
   <title>GamePlan — Live Scores, Gamecast &amp; Expert Matchup Edges</title>
 
   <!-- iOS Home Screen / PWA Meta Tags -->
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="GamePlan" />
   <meta name="theme-color" content="#090c12" />
-  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='38' fill='%23090c12'/%3E%3Crect x='8' y='8' width='164' height='164' rx='32' fill='none' stroke='%23e11d48' stroke-width='6'/%3E%3Ctext x='90' y='110' font-family='system-ui,-apple-system,sans-serif' font-weight='900' font-size='64' fill='%23ffffff' text-anchor='middle' letter-spacing='-3'%3EGP%3C/text%3E%3C/svg%3E" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
 
   <!-- Fonts & CDN Libraries -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -86,7 +89,7 @@
       </a>
 
       <!-- Zone 2: Primary Navigation Links (Desktop) -->
-      <nav class="hidden md:flex items-center gap-5 lg:gap-7 text-sm">
+      <nav class="hidden md:flex items-center gap-4 lg:gap-6 text-sm">
         <button id="navScoreboardBtn" onclick="switchMainView('scoreboard')" class="nav-link py-1 border-b-2 border-rose-500 text-white font-bold whitespace-nowrap shrink-0 transition">
           Scores
         </button>
@@ -95,6 +98,9 @@
         </button>
         <button id="navStatsBtn" onclick="switchMainView('stats')" class="nav-link py-1 border-b-2 border-transparent text-slate-400 hover:text-white font-semibold whitespace-nowrap shrink-0 transition">
           Stats
+        </button>
+        <button id="navCapBtn" onclick="switchMainView('cap')" class="nav-link py-1 border-b-2 border-transparent text-slate-400 hover:text-white font-semibold whitespace-nowrap shrink-0 transition">
+          Salary Cap
         </button>
         <button id="navEdgesBtn" onclick="switchMainView('edges')" class="nav-link py-1 border-b-2 border-transparent text-slate-400 hover:text-white font-semibold whitespace-nowrap shrink-0 transition">
           Matchup Edges
@@ -107,10 +113,17 @@
         </button>
       </nav>
 
-      <!-- Zone 3: Active User & Search -->
-      <div class="flex items-center gap-2 shrink-0">
-        <select id="headerUserSelect" onchange="handleHeaderUserSelect(this.value)" aria-label="Active User Profile" class="min-h-[40px] max-w-[140px] px-2.5 py-1.5 rounded-lg bg-[#101520] hover:bg-[#171f30] border border-[#1e2738] text-xs font-semibold text-white focus:outline-none focus:border-emerald-500 cursor-pointer truncate"></select>
-        <button onclick="openSearchModal()" class="min-h-[40px] px-3 py-1.5 rounded-lg bg-[#101520] hover:bg-[#171f30] border border-[#1e2738] text-xs font-semibold text-slate-200 hover:text-white transition flex items-center gap-2 whitespace-nowrap shrink-0" title="Search teams, players or matchups (/)">
+      <!-- Zone 3: Active User, Cloud Sync, Install & Search -->
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <select id="headerUserSelect" onchange="handleHeaderUserSelect(this.value)" aria-label="Active User Profile" class="min-h-[40px] max-w-[96px] sm:max-w-[130px] px-2 sm:px-2.5 py-1.5 rounded-lg bg-[#101520] hover:bg-[#171f30] border border-[#1e2738] text-xs font-semibold text-white focus:outline-none focus:border-emerald-500 cursor-pointer truncate"></select>
+        <button id="headerCloudAuthBtn" type="button" onclick="handleHeaderCloudAuthClick()" class="min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#101520] hover:bg-[#171f30] border border-[#1e2738] text-xs font-semibold text-slate-200 hover:text-white transition flex items-center gap-1.5 whitespace-nowrap shrink-0" title="Optional: Sign in to sync settings across devices">
+          <svg class="w-3.5 h-3.5 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" />
+          </svg>
+          <span id="headerCloudAuthLabel" class="truncate max-w-[74px]">Sign In</span>
+        </button>
+        <div id="headerInstallAppSlot" class="hidden"></div>
+        <button onclick="openSearchModal()" class="min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#101520] hover:bg-[#171f30] border border-[#1e2738] text-xs font-semibold text-slate-200 hover:text-white transition flex items-center gap-2 whitespace-nowrap shrink-0" title="Search teams, players or matchups (/)">
           <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
@@ -252,6 +265,43 @@
       <div id="statsContentContainer" class="space-y-4"></div>
     </section>
 
+    <!-- VIEW 2B: SALARY CAP TRACKER (PUCKPEDIA / SPOTRAC STYLE) -->
+    <section id="capView" class="hidden space-y-5">
+      <div class="flex flex-wrap items-end justify-between gap-4 border-b border-[#1b2232] pb-4">
+        <div class="space-y-1 max-w-2xl">
+          <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-white tracking-tight uppercase" style="text-wrap: balance;">Salary Cap Tracker</h2>
+          <p class="text-xs sm:text-sm text-slate-400">Multi-year team cap sheets, luxury tax &amp; apron thresholds, dead money, trade/cut savings, and interactive cap space simulation.</p>
+        </div>
+        <div id="capSportTabs" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
+      </div>
+
+      <!-- Cap Workspace Toolbar -->
+      <div id="capToolbar" class="bg-[#0d121c] border border-[#1e2738] rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <button type="button" onclick="setCapSubView('team')" id="capSubBtn-team" class="cap-sub-btn min-h-[36px] px-3.5 py-1.5 rounded-md text-xs font-bold bg-white text-slate-950 transition whitespace-nowrap shrink-0">
+            Team Cap Sheet
+          </button>
+          <button type="button" onclick="setCapSubView('overview')" id="capSubBtn-overview" class="cap-sub-btn min-h-[36px] px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white transition whitespace-nowrap shrink-0">
+            League Cap Space
+          </button>
+          <button type="button" onclick="setCapSubView('fa')" id="capSubBtn-fa" class="cap-sub-btn hidden min-h-[36px] px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white transition whitespace-nowrap shrink-0">
+            Free Agents
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <select id="capTeamSelect" onchange="handleCapTeamChange(this.value)" aria-label="Select Team Cap Sheet" class="min-h-[36px] max-w-[220px] bg-[#101520] border border-[#28334a] rounded-lg px-3 py-1.5 text-xs font-semibold text-white focus:outline-none focus:border-emerald-500"></select>
+          <select id="capFaTypeSelect" onchange="handleCapFaTypeChange(this.value)" aria-label="Free Agent Type" class="hidden min-h-[36px] bg-[#101520] border border-[#28334a] rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white focus:outline-none focus:border-emerald-500">
+            <option value="UFA">Unrestricted (UFA)</option>
+            <option value="RFA">Restricted (RFA)</option>
+          </select>
+          <input id="capSearchInput" type="text" oninput="handleCapSearchInput(this.value)" placeholder="Filter player or team..." class="min-h-[36px] w-44 sm:w-52 bg-[#101520] border border-[#28334a] rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+        </div>
+      </div>
+
+      <div id="capContentContainer" class="space-y-4"></div>
+    </section>
+
     <!-- VIEW 3: EXPERT MATCHUP EDGES BOARD -->
     <section id="edgesView" class="hidden space-y-6">
       <div class="flex flex-wrap items-end justify-between gap-4 border-b border-[#1b2232] pb-4">
@@ -338,7 +388,7 @@
       <div class="flex flex-wrap items-end justify-between gap-3 border-b border-[#1b2232] pb-4">
         <div>
           <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-white tracking-tight uppercase">Settings &amp; Personalization</h2>
-          <p class="text-xs sm:text-sm text-slate-400">Active User: <span id="recordProfileName" class="font-bold text-white">User 1</span> · Preferences, hidden leagues, favorite teams, and pick record are saved per user in this browser</p>
+          <p class="text-xs sm:text-sm text-slate-400">Active User: <span id="recordProfileName" class="font-bold text-white">User 1</span> · <span id="settingsSyncSubtitle">Sign in with Google to save settings across your phone and computer</span></p>
         </div>
         <div class="flex items-center gap-2">
           <button type="button" onclick="clearApiCacheAndSync()" class="min-h-[40px] px-4 py-2 rounded-lg bg-[#101520] hover:bg-[#171f30] border border-[#1e2738] text-xs font-semibold text-slate-200 transition whitespace-nowrap shrink-0">
@@ -348,6 +398,12 @@
             Back to Scores
           </button>
         </div>
+      </div>
+
+      <!-- Cloud Sync & Install App Row -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
+        <div id="settingsCloudSyncSection" class="lg:col-span-2 bg-[#101520] border border-[#1e2738] rounded-xl p-5"></div>
+        <div id="settingsAppInstallSection" class="bg-[#101520] border border-[#1e2738] rounded-xl p-5"></div>
       </div>
 
       <!-- Two-Column Settings Workspace -->
@@ -663,24 +719,27 @@
 
   <!-- ==================== MOBILE BOTTOM THUMB BAR ==================== -->
   <nav class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#090c12]/95 backdrop-blur-md border-t border-[#1b2232] px-1 pt-1 pb-[calc(env(safe-area-inset-bottom)+0.25rem)]">
-    <div class="grid grid-cols-6 gap-0.5 text-center">
+    <div class="grid grid-cols-7 gap-0.5 text-center">
       <button onclick="switchMainView('scoreboard')" id="mobTab-scoreboard" class="mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-white font-bold">
-        <span class="text-[11px]">Scores</span>
+        <span class="text-[10px]">Scores</span>
       </button>
       <button onclick="switchMainView('standings')" id="mobTab-standings" class="mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-slate-400 font-semibold">
-        <span class="text-[11px]">Standings</span>
+        <span class="text-[10px]">Standings</span>
       </button>
       <button onclick="switchMainView('stats')" id="mobTab-stats" class="mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-slate-400 font-semibold">
-        <span class="text-[11px]">Stats</span>
+        <span class="text-[10px]">Stats</span>
+      </button>
+      <button onclick="switchMainView('cap')" id="mobTab-cap" class="mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-slate-400 font-semibold">
+        <span class="text-[10px]">Cap</span>
       </button>
       <button onclick="switchMainView('edges')" id="mobTab-edges" class="mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-slate-400 font-semibold">
-        <span class="text-[11px]">Edges</span>
+        <span class="text-[10px]">Edges</span>
       </button>
       <button onclick="switchMainView('news')" id="mobTab-news" class="mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-slate-400 font-semibold">
-        <span class="text-[11px]">News</span>
+        <span class="text-[10px]">News</span>
       </button>
       <button onclick="switchMainView('settings')" id="mobTab-settings" class="mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-slate-400 font-semibold">
-        <span class="text-[11px]">Settings</span>
+        <span class="text-[10px]">Settings</span>
       </button>
     </div>
   </nav>
@@ -791,11 +850,35 @@
     </div>
   </div>
 
+  <!-- ==================== iOS HOME SCREEN INSTALL MODAL ==================== -->
+  <div id="iosInstallModal" class="fixed inset-0 z-50 hidden">
+    <div onclick="closeIosInstallModal()" class="fixed inset-0 bg-black/80 backdrop-blur-sm"></div>
+    <div class="fixed inset-x-3 bottom-4 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 w-auto sm:w-full sm:max-w-sm bg-[#101520] border border-[#28334a] rounded-2xl shadow-2xl p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-white">Install GamePlan on iPhone / iPad</h3>
+        <button type="button" onclick="closeIosInstallModal()" class="min-h-[36px] min-w-[36px] rounded-lg text-slate-400 hover:text-white hover:bg-[#171f30]" aria-label="Close">✕</button>
+      </div>
+      <ol class="space-y-2.5 text-xs text-slate-300 list-decimal list-inside">
+        <li>Tap the <strong class="text-white">Share</strong> button in Safari&apos;s toolbar.</li>
+        <li>Scroll down and tap <strong class="text-white">Add to Home Screen</strong>.</li>
+        <li>Tap <strong class="text-white">Add</strong> to launch GamePlan as a standalone app with your saved settings.</li>
+      </ol>
+      <button type="button" onclick="closeIosInstallModal()" class="w-full py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition">Got It</button>
+    </div>
+  </div>
+
+  <!-- OFFLINE INDICATOR -->
+  <div id="offlineStatusBanner" class="hidden fixed bottom-16 md:bottom-5 left-4 z-40 px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-bold shadow-xl flex items-center gap-2">
+    <span class="w-2 h-2 rounded-full bg-slate-950 animate-pulse"></span>
+    <span>Offline Mode — Cached settings &amp; data active</span>
+  </div>
+
   <!-- TOAST NOTIFICATION -->
   <div id="toastBanner" class="fixed bottom-16 md:bottom-5 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2 rounded-lg bg-[#171f30] border border-[#2a3854] text-xs font-semibold text-white shadow-2xl">
     <span id="toastMessage">Saved</span>
   </div>
 
   <script src="./app.js"></script>
+  <script type="module" src="./firebase-sync.js"></script>
 </body>
 </html>

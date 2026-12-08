@@ -1,0 +1,244 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Per-user cloud sync root record tracking active profile selection without storing PII.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this account",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Non-PII display label for the synced account",
+          "maxLength": 60
+        },
+        "activeProfileId": {
+          "type": "string",
+          "description": "Currently active profile ID synced across devices",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp"
+        }
+      },
+      "required": ["ownerId", "displayName", "activeProfileId", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Synced personalization profile storing sport order, hidden leagues, favorite teams, display preferences, and streaming providers.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this profile",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "profileId": {
+          "type": "string",
+          "description": "Profile document identifier",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Profile display name",
+          "minLength": 1,
+          "maxLength": 28
+        },
+        "sportOrder": {
+          "type": "array",
+          "description": "Ordered list of up to 7 supported league codes"
+        },
+        "hiddenSports": {
+          "type": "array",
+          "description": "List of up to 7 league codes hidden outside Matchup Edges"
+        },
+        "favorites": {
+          "type": "array",
+          "description": "Bounded list of up to 50 pinned favorite team objects"
+        },
+        "strictLiveOnly": {
+          "type": "boolean",
+          "description": "Whether scoreboard restricts display to live schedule games only"
+        },
+        "unitSize": {
+          "type": "number",
+          "description": "Dollar value per 1 unit"
+        },
+        "density": {
+          "type": "string",
+          "enum": ["full", "compact"],
+          "maxLength": 16,
+          "description": "Scoreboard edges display mode"
+        },
+        "mobileCardMode": {
+          "type": "string",
+          "enum": ["compressed", "full"],
+          "maxLength": 16,
+          "description": "Mobile scorecard density mode"
+        },
+        "streamingPrefs": {
+          "type": "object",
+          "description": "Primary cable provider, enabled providers, and custom streaming provider URLs"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp"
+        }
+      },
+      "required": [
+        "ownerId",
+        "profileId",
+        "name",
+        "sportOrder",
+        "hiddenSports",
+        "favorites",
+        "strictLiveOnly",
+        "unitSize",
+        "density",
+        "mobileCardMode",
+        "streamingPrefs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LoggedPlay": {
+      "title": "LoggedPlay",
+      "description": "Individual logged play record stored in a profile subcollection.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this play",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "profileId": {
+          "type": "string",
+          "description": "Parent profile ID",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "description": "Local ISO date string",
+          "maxLength": 32
+        },
+        "sport": {
+          "type": "string",
+          "enum": ["NFL", "NBA", "NHL", "NCAAF", "NCAAM", "MLB", "EPL"],
+          "maxLength": 10,
+          "description": "League code"
+        },
+        "matchup": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Matchup string"
+        },
+        "market": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Market category"
+        },
+        "selection": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Pick selection"
+        },
+        "book": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Sportsbook label"
+        },
+        "odds": {
+          "type": "number",
+          "description": "American odds integer"
+        },
+        "units": {
+          "type": "number",
+          "description": "Stake size in units"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "win", "loss", "push"],
+          "maxLength": 16,
+          "description": "Play grading status"
+        },
+        "rationale": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Optional matchup note"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp"
+        }
+      },
+      "required": [
+        "ownerId",
+        "profileId",
+        "date",
+        "sport",
+        "matchup",
+        "market",
+        "selection",
+        "book",
+        "odds",
+        "units",
+        "status",
+        "rationale",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserAccount"
+      },
+      "description": "Owner-isolated root account sync document for active profile state"
+    },
+    "/users/{userId}/profiles/{profileId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "User personalization profiles storing all settings across phone and desktop"
+    },
+    "/users/{userId}/profiles/{profileId}/bets/{betId}": {
+      "schema": {
+        "$ref": "#/entities/LoggedPlay"
+      },
+      "description": "Subcollection of logged plays for a user profile"
+    }
+  }
+}
