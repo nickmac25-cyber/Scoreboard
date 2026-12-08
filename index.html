@@ -90,14 +90,14 @@
         <button id="navScoreboardBtn" onclick="switchMainView('scoreboard')" class="nav-link py-1 border-b-2 border-rose-500 text-white font-bold whitespace-nowrap shrink-0 transition">
           Scores
         </button>
+        <button id="navStandingsBtn" onclick="switchMainView('standings')" class="nav-link py-1 border-b-2 border-transparent text-slate-400 hover:text-white font-semibold whitespace-nowrap shrink-0 transition">
+          Standings
+        </button>
         <button id="navStatsBtn" onclick="switchMainView('stats')" class="nav-link py-1 border-b-2 border-transparent text-slate-400 hover:text-white font-semibold whitespace-nowrap shrink-0 transition">
           Stats
         </button>
         <button id="navEdgesBtn" onclick="switchMainView('edges')" class="nav-link py-1 border-b-2 border-transparent text-slate-400 hover:text-white font-semibold whitespace-nowrap shrink-0 transition">
           Matchup Edges
-        </button>
-        <button id="navStandingsBtn" onclick="switchMainView('standings')" class="nav-link py-1 border-b-2 border-transparent text-slate-400 hover:text-white font-semibold whitespace-nowrap shrink-0 transition">
-          Standings
         </button>
         <button id="navNewsBtn" onclick="switchMainView('news')" class="nav-link py-1 border-b-2 border-transparent text-slate-400 hover:text-white font-semibold whitespace-nowrap shrink-0 transition">
           News
@@ -189,7 +189,7 @@
       <div class="flex flex-wrap items-end justify-between gap-4 border-b border-[#1b2232] pb-4">
         <div class="space-y-1 max-w-2xl">
           <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-white tracking-tight uppercase" style="text-wrap: balance;">Stats Reference</h2>
-          <p class="text-xs sm:text-sm text-slate-400">Sortable league team statistics, leaderboards, and active team rosters with season-by-season player splits.</p>
+          <p class="text-xs sm:text-sm text-slate-400">Sortable league team statistics, leaderboards, active rosters, plus Team &amp; Player Advanced analytics for MLB, NFL, and NHL.</p>
         </div>
         <div id="statsSportTabs" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
       </div>
@@ -199,6 +199,12 @@
         <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           <button onclick="setStatsSubView('team')" id="statsSubBtn-team" class="stats-sub-btn min-h-[36px] px-3.5 py-1.5 rounded-md text-xs font-bold bg-white text-slate-950 transition whitespace-nowrap shrink-0">
             Team Stats
+          </button>
+          <button onclick="setStatsSubView('teamAdv')" id="statsSubBtn-teamAdv" class="stats-sub-btn hidden min-h-[36px] px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white transition whitespace-nowrap shrink-0">
+            Team Advanced
+          </button>
+          <button onclick="setStatsSubView('playerAdv')" id="statsSubBtn-playerAdv" class="stats-sub-btn hidden min-h-[36px] px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white transition whitespace-nowrap shrink-0">
+            Player Advanced
           </button>
           <button onclick="setStatsSubView('leaders')" id="statsSubBtn-leaders" class="stats-sub-btn min-h-[36px] px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white transition whitespace-nowrap shrink-0">
             League Leaders
@@ -218,6 +224,19 @@
               Pitching
             </button>
           </div>
+
+          <!-- NFL Offense / Defense Toggle (Team Advanced) -->
+          <div id="statsNflSideToggle" class="hidden flex items-center gap-1 p-0.5 bg-[#101520] border border-[#1e2738] rounded-lg">
+            <button type="button" onclick="setNflTeamAdvSide('offense')" id="nflSideBtn-offense" class="px-3 py-1.5 rounded-md text-xs font-bold bg-emerald-500 text-slate-950 transition whitespace-nowrap shrink-0">
+              Offense
+            </button>
+            <button type="button" onclick="setNflTeamAdvSide('defense')" id="nflSideBtn-defense" class="px-3 py-1.5 rounded-md text-xs font-semibold text-slate-300 hover:text-white transition whitespace-nowrap shrink-0">
+              Defense Allowed
+            </button>
+          </div>
+
+          <!-- Advanced Player Category Selector (NFL / NHL Player Advanced) -->
+          <select id="statsAdvCategorySelect" onchange="handleAdvCategoryChange(this.value)" aria-label="Advanced Player Category" class="hidden min-h-[36px] bg-[#101520] border border-[#28334a] rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white focus:outline-none focus:border-emerald-500"></select>
 
           <!-- Team Selector (Shown in Team Roster sub-view) -->
           <select id="statsTeamSelect" onchange="handleStatsTeamChange(this.value)" aria-label="Select Team" class="hidden min-h-[36px] max-w-[220px] bg-[#101520] border border-[#28334a] rounded-lg px-3 py-1.5 text-xs font-semibold text-white focus:outline-none focus:border-emerald-500"></select>
@@ -251,9 +270,49 @@
       <div class="flex flex-wrap items-end justify-between gap-3 border-b border-[#1b2232] pb-4">
         <div>
           <h2 class="font-display text-2xl sm:text-3xl font-extrabold text-white tracking-tight uppercase">League Standings</h2>
-          <p class="text-xs sm:text-sm text-slate-400">Live records, scoring averages, differentials, and active streaks. Select any team for schedule and form.</p>
+          <p class="text-xs sm:text-sm text-slate-400">Sortable columns across Division, Conference, Whole League, and Playoff views. Select any team for schedule and form.</p>
         </div>
         <div id="standingsSportTabs" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
+      </div>
+
+      <!-- Standings Grouping, Column Sort Hint & Filters Toolbar -->
+      <div id="standingsToolbar" class="bg-[#0d121c] border border-[#1e2738] rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <button type="button" onclick="setStandingsGroupBy('division')" id="stGroupBtn-division" class="st-group-btn min-h-[36px] px-3.5 py-1.5 rounded-md text-xs font-bold bg-white text-slate-950 transition whitespace-nowrap shrink-0">
+            Division
+          </button>
+          <button type="button" onclick="setStandingsGroupBy('conference')" id="stGroupBtn-conference" class="st-group-btn min-h-[36px] px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white transition whitespace-nowrap shrink-0">
+            Conference
+          </button>
+          <button type="button" onclick="setStandingsGroupBy('league')" id="stGroupBtn-league" class="st-group-btn min-h-[36px] px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white transition whitespace-nowrap shrink-0">
+            Whole League
+          </button>
+          <button type="button" onclick="setStandingsGroupBy('playoff')" id="stGroupBtn-playoff" class="st-group-btn min-h-[36px] px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#101520] text-slate-300 border border-[#1e2738] hover:text-white transition whitespace-nowrap shrink-0">
+            Playoff View
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <select id="standingsStatusFilter" onchange="setStandingsStatusFilter(this.value)" aria-label="Filter by playoff status" class="min-h-[36px] bg-[#101520] border border-[#28334a] rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white focus:outline-none focus:border-emerald-500">
+            <option value="all">All Teams</option>
+            <option value="playoff">In Playoff / Contending</option>
+            <option value="clinched">Clinched Only (* / z / x / y)</option>
+            <option value="eliminated">Eliminated Only (e)</option>
+          </select>
+          <input id="standingsSearchInput" type="text" oninput="setStandingsSearchQuery(this.value)" placeholder="Filter team, conf, div..." class="min-h-[36px] w-44 sm:w-52 bg-[#101520] border border-[#28334a] rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500" />
+        </div>
+      </div>
+
+      <!-- Clinch / Elimination Legend -->
+      <div id="standingsLegend" class="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] font-mono text-slate-400">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span><strong class="text-amber-300">*</strong> Best Record / #1 Seed</span>
+          <span><strong class="text-emerald-300">z</strong> Clinched Conf / Bye</span>
+          <span><strong class="text-emerald-400">x</strong> Clinched Division</span>
+          <span><strong class="text-sky-400">y</strong> Clinched Playoff / WC</span>
+          <span><strong class="text-rose-400">e</strong> Eliminated</span>
+        </div>
+        <span class="text-slate-500">Click any column header to sort</span>
       </div>
 
       <div id="standingsContainer" class="grid grid-cols-1 lg:grid-cols-2 gap-4"></div>
@@ -599,14 +658,14 @@
       <button onclick="switchMainView('scoreboard')" id="mobTab-scoreboard" class="mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-white font-bold">
         <span class="text-[11px]">Scores</span>
       </button>
+      <button onclick="switchMainView('standings')" id="mobTab-standings" class="mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-slate-400 font-semibold">
+        <span class="text-[11px]">Standings</span>
+      </button>
       <button onclick="switchMainView('stats')" id="mobTab-stats" class="mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-slate-400 font-semibold">
         <span class="text-[11px]">Stats</span>
       </button>
       <button onclick="switchMainView('edges')" id="mobTab-edges" class="mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-slate-400 font-semibold">
         <span class="text-[11px]">Edges</span>
-      </button>
-      <button onclick="switchMainView('standings')" id="mobTab-standings" class="mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-slate-400 font-semibold">
-        <span class="text-[11px]">Standings</span>
       </button>
       <button onclick="switchMainView('news')" id="mobTab-news" class="mob-nav-btn min-h-[44px] flex flex-col items-center justify-center py-1 rounded-md text-slate-400 font-semibold">
         <span class="text-[11px]">News</span>
