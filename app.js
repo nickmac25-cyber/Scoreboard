@@ -9029,7 +9029,7 @@ function detectPwaEnvironment() {
 
 function registerServiceWorker() {
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
 }
 
@@ -9364,34 +9364,80 @@ function renderCapSortableTh(tableKey, colKey, label, align = 'right', defaultKe
   return `<th title="${escapeHtml(title || label)}" onclick="toggleCapSort('${escapeAttr(tableKey)}', '${escapeAttr(colKey)}', '${defaultDir}')" class="py-2 px-2.5 ${alignCls} cursor-pointer select-none hover:text-white transition whitespace-nowrap ${isSorted ? 'text-emerald-400 font-bold' : 'text-slate-400'}">${escapeHtml(label)}${arrow}</th>`;
 }
 
+function normalizeCapStaticAbbr(sport, abbr) {
+  const u = String(abbr || '').toUpperCase().replace(/[^A-Z]/g, '');
+  if (sport === 'NHL') {
+    const map = { NJ: 'NJD', LA: 'LAK', SJ: 'SJS', TB: 'TBL', UTAH: 'UTA' };
+    return map[u] || u;
+  }
+  if (sport === 'NFL') {
+    const map = { WSH: 'WAS', JAC: 'JAX' };
+    return map[u] || u;
+  }
+  if (sport === 'NBA') {
+    const map = { BRK: 'BKN', CHO: 'CHA', PHO: 'PHX', GSW: 'GS', NOP: 'NO', NYK: 'NY', SAS: 'SA', UTA: 'UTAH', WAS: 'WSH' };
+    return map[u] || u;
+  }
+  if (sport === 'MLB') {
+    const map = { CHW: 'CWS', KCR: 'KC', SDP: 'SD', SFG: 'SF', TBR: 'TB', WSN: 'WSH', OAK: 'ATH' };
+    return map[u] || u;
+  }
+  return u;
+}
+
 async function fetchCapJson(url) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 16000);
   try {
     const res = await fetch(url, { signal: ctrl.signal });
-    const data = await res.json().catch(() => ({}));
+    const ct = res.headers.get('content-type') || '';
     if (!res.ok) {
-      throw new Error(data.error || `HTTP ${res.status}`);
+      let msg = `HTTP ${res.status}`;
+      if (ct.includes('application/json')) {
+        const errData = await res.json().catch(() => ({}));
+        if (errData.error) msg = errData.error;
+      }
+      throw new Error(msg);
     }
-    return data;
+    return await res.json();
   } finally {
     clearTimeout(timer);
+  }
+}
+
+async function fetchCapWithFallback(liveUrl, staticUrl) {
+  const isStaticHost = typeof window !== 'undefined' && window.location.hostname.endsWith('github.io');
+  if (isStaticHost) {
+    return await fetchCapJson(staticUrl);
+  }
+  try {
+    return await fetchCapJson(liveUrl);
+  } catch (_liveErr) {
+    return await fetchCapJson(staticUrl);
   }
 }
 
 async function loadCapOverview(sport) {
   const key = `${sport.toLowerCase()}Teams`;
   if (appState.capState.cache[key]) return appState.capState.cache[key];
-  const data = await fetchCapJson(`/api/cap/${sport.toLowerCase()}/teams`);
+  const slug = sport.toLowerCase();
+  const data = await fetchCapWithFallback(
+    `/api/cap/${slug}/teams`,
+    `./api/cap/${slug}/teams.json`
+  );
   appState.capState.cache[key] = data;
   return data;
 }
 
 async function loadCapTeamSheet(sport, abbr) {
   const key = `${sport.toLowerCase()}Team`;
-  const upper = String(abbr || '').toUpperCase();
+  const upper = normalizeCapStaticAbbr(sport, abbr);
   if (appState.capState.cache[key][upper]) return appState.capState.cache[key][upper];
-  const data = await fetchCapJson(`/api/cap/${sport.toLowerCase()}/team/${encodeURIComponent(upper)}`);
+  const slug = sport.toLowerCase();
+  const data = await fetchCapWithFallback(
+    `/api/cap/${slug}/team/${encodeURIComponent(upper)}`,
+    `./api/cap/${slug}/team/${encodeURIComponent(upper)}.json`
+  );
   appState.capState.cache[key][upper] = data;
   return data;
 }
@@ -9399,7 +9445,10 @@ async function loadCapTeamSheet(sport, abbr) {
 async function loadCapNhlFreeAgents(type) {
   const t = type === 'RFA' ? 'RFA' : 'UFA';
   if (appState.capState.cache.nhlFa[t]) return appState.capState.cache.nhlFa[t];
-  const data = await fetchCapJson(`/api/cap/nhl/free-agents?type=${t}`);
+  const data = await fetchCapWithFallback(
+    `/api/cap/nhl/free-agents?type=${t}`,
+    `./api/cap/nhl/free-agents-${t.toLowerCase()}.json`
+  );
   appState.capState.cache.nhlFa[t] = data;
   return data;
 }

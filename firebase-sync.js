@@ -836,7 +836,7 @@ async function syncNow() {
 
 async function initFirebaseSync() {
   try {
-    const cfg = await fetch('/firebase-applet-config.json').then((r) => {
+    const cfg = await fetch('./firebase-applet-config.json').then((r) => {
       if (!r.ok) throw new Error('Missing Firebase config');
       return r.json();
     });

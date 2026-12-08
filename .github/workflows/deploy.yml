@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+  schedule:
+    - cron: '0 */6 * * *'
   workflow_dispatch:
 
 permissions:
@@ -25,17 +27,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
       - name: Stage static GitHub Pages bundle
         run: |
+          rm -rf _site
           mkdir -p _site
-          cp index.html app.js _site/
+          cp index.html app.js firebase-sync.js firebase-applet-config.json manifest.webmanifest sw.js icon.svg pwa-192x192.png pwa-512x512.png pwa-maskable-512x512.png apple-touch-icon.png _site/
           touch _site/.nojekyll
+
+      - name: Build static Salary Cap snapshots (NHL, NBA, NFL, MLB)
+        run: node scripts/build-cap-static.js _site/api/cap
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v4
         with:
           path: "_site"
 

@@ -1,19 +1,25 @@
-const CACHE_NAME = 'gameplan-shell-v1';
-const APP_SHELL_URLS = [
-  '/',
-  '/index.html',
-  '/app.js',
-  '/firebase-sync.js',
-  '/manifest.webmanifest',
-  '/icon.svg',
-  '/pwa-192x192.png',
-  '/pwa-512x512.png',
-  '/apple-touch-icon.png',
+const CACHE_NAME = 'gameplan-shell-v2';
+const APP_SHELL_FILES = [
+  './',
+  './index.html',
+  './app.js',
+  './firebase-sync.js',
+  './manifest.webmanifest',
+  './icon.svg',
+  './pwa-192x192.png',
+  './pwa-512x512.png',
+  './pwa-maskable-512x512.png',
+  './apple-touch-icon.png',
 ];
+
+function getScopeUrls() {
+  const base = self.registration?.scope || self.location.origin + '/';
+  return APP_SHELL_FILES.map((file) => new URL(file, base).pathname);
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL_URLS)).catch(() => {})
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(getScopeUrls())).catch(() => {})
   );
   self.skipWaiting();
 });
@@ -34,12 +40,15 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never serve stale cached config or live cap/auth endpoints
-  if (url.pathname.startsWith('/api/') || url.pathname === '/firebase-applet-config.json') {
+  // Never serve stale Firebase config or live Express API routes
+  if (
+    url.pathname.endsWith('/firebase-applet-config.json') ||
+    (url.pathname.includes('/api/') && !url.pathname.endsWith('.json'))
+  ) {
     return;
   }
 
-  // Network-first for app shell & navigation so updates always show when online, with offline cache fallback
+  // Network-first for app shell, navigation, and static JSON snapshots
   event.respondWith(
     fetch(req)
       .then((res) => {
@@ -53,7 +62,8 @@ self.addEventListener('fetch', (event) => {
         const cached = await caches.match(req);
         if (cached) return cached;
         if (req.mode === 'navigate') {
-          return caches.match('/index.html');
+          const fallbackPath = new URL('./index.html', self.registration?.scope || self.location.origin + '/').pathname;
+          return caches.match(fallbackPath);
         }
         throw new Error('Offline and not cached');
       })
