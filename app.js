@@ -2391,11 +2391,11 @@ async function hydrateGameDetails(gameId, bypassCache = false, silentIfUnchanged
 
   const afterSig = silentIfUnchanged ? getGameDetailsActionSignature(game) : '';
   if (appState.activeGameCenterId === gameId && (!silentIfUnchanged || beforeSig !== afterSig)) {
-    const gcBody = document.getElementById('gcBodyContent');
-    const prevScroll = gcBody ? gcBody.scrollTop : 0;
+    const gcScroll = document.getElementById('gcScrollContainer') || document.getElementById('gcBodyContent');
+    const prevScroll = gcScroll ? gcScroll.scrollTop : 0;
     renderGameCenterHero(game);
     renderGameCenterBody(game);
-    if (gcBody && silentIfUnchanged) gcBody.scrollTop = prevScroll;
+    if (gcScroll && (silentIfUnchanged || prevScroll > 0)) gcScroll.scrollTop = prevScroll;
   }
 }
 
@@ -3636,6 +3636,7 @@ async function openTeamHub(sport, teamId, abbr, teamName) {
   const bodyEl = document.getElementById('teamHubBody');
   if (!modal || !headerEl || !bodyEl) return;
 
+  const wasHidden = modal.classList.contains('hidden');
   const meta = getTeamMeta(sport, abbr);
   const resolvedId = teamId || meta?.espnId || '';
   const isFav = appState.prefs.favorites.some(f => f.sport === sport && teamAbbrMatches(f.abbr, abbr));
@@ -3652,6 +3653,8 @@ async function openTeamHub(sport, teamId, abbr, teamName) {
 
   bodyEl.innerHTML = `<p class="text-xs text-slate-400">Loading team schedule and record...</p>`;
   modal.classList.remove('hidden');
+  if (wasHidden) bodyEl.scrollTop = 0;
+  syncBodyScrollLock();
 
   const path = LEAGUE_META[sport]?.path;
   let teamData = null;
@@ -3731,6 +3734,7 @@ async function openTeamHub(sport, teamId, abbr, teamName) {
 function closeTeamHub() {
   const modal = document.getElementById('teamHubModal');
   if (modal) modal.classList.add('hidden');
+  syncBodyScrollLock();
 }
 
 function toggleFavoriteFromHub(sport, abbr, name, espnId) {
@@ -3753,14 +3757,19 @@ function toggleFavoriteFromHub(sport, abbr, name, espnId) {
  ****************************************************************************/
 function openGameCenter(gameId) {
   const game = appState.games.find(g => g.id === gameId);
-  if (!game) return;
+  const modal = document.getElementById('gameCenterModal');
+  if (!game || !modal) return;
+  const wasHidden = modal.classList.contains('hidden');
   appState.activeGameCenterId = gameId;
   appState.activeGameCenterTab = 'gamecast';
   appState.boxscoreTeamSide = 'away';
 
   renderGameCenterHero(game);
   switchGameCenterTab('gamecast');
-  document.getElementById('gameCenterModal').classList.remove('hidden');
+  modal.classList.remove('hidden');
+  const scrollEl = document.getElementById('gcScrollContainer');
+  if (scrollEl && wasHidden) scrollEl.scrollTop = 0;
+  syncBodyScrollLock();
 
   hydrateGameDetails(gameId);
 }
@@ -3804,7 +3813,9 @@ function renderGameCenterHero(game) {
 
 function closeGameCenter() {
   appState.activeGameCenterId = null;
-  document.getElementById('gameCenterModal').classList.add('hidden');
+  const modal = document.getElementById('gameCenterModal');
+  if (modal) modal.classList.add('hidden');
+  syncBodyScrollLock();
 }
 
 function switchGameCenterTab(tabName) {
@@ -4317,6 +4328,7 @@ function openSearchModal() {
   const input = document.getElementById('universalSearchInput');
   if (!modal || !input) return;
   modal.classList.remove('hidden');
+  syncBodyScrollLock();
   input.value = '';
   renderUniversalSearchResults('');
   setTimeout(() => input.focus(), 40);
@@ -4325,6 +4337,7 @@ function openSearchModal() {
 function closeSearchModal() {
   const modal = document.getElementById('universalSearchModal');
   if (modal) modal.classList.add('hidden');
+  syncBodyScrollLock();
 }
 
 function renderUniversalSearchResults(query) {
@@ -5301,11 +5314,13 @@ function openWatchModal(gameId) {
   `;
 
   modal.classList.remove('hidden');
+  syncBodyScrollLock();
 }
 
 function closeWatchModal() {
   const modal = document.getElementById('watchStreamModal');
   if (modal) modal.classList.add('hidden');
+  syncBodyScrollLock();
 }
 
 function renderSettingsStreamingProviders() {
@@ -5688,11 +5703,15 @@ function openLogPlayModal(sport = null, matchup = '', market = 'Spread', selecti
   document.getElementById('lpOdds').value = odds;
   document.getElementById('lpUnits').value = 1.0;
   document.getElementById('lpRationale').value = rationale;
-  document.getElementById('logPlayModal').classList.remove('hidden');
+  const modal = document.getElementById('logPlayModal');
+  if (modal) modal.classList.remove('hidden');
+  syncBodyScrollLock();
 }
 
 function closeLogPlayModal() {
-  document.getElementById('logPlayModal').classList.add('hidden');
+  const modal = document.getElementById('logPlayModal');
+  if (modal) modal.classList.add('hidden');
+  syncBodyScrollLock();
 }
 
 function submitLoggedPlay(e) {
@@ -8563,8 +8582,11 @@ async function openPlayerReference(sport, playerId, name, teamAbbr = '') {
       </div>
     </div>
   `;
+  const wasHidden = modal.classList.contains('hidden');
   bodyEl.innerHTML = `<div class="p-6 bg-[#101520] border border-[#1e2738] rounded-xl text-xs font-mono text-slate-400">Loading career splits and season-by-season stats...</div>`;
   modal.classList.remove('hidden');
+  if (wasHidden) bodyEl.scrollTop = 0;
+  syncBodyScrollLock();
 
   if (sport === 'MLB') {
     const res = await safeFetchJson(`${MLB_STATS_BASE}/people/${playerId}?hydrate=stats(group=[hitting,pitching],type=[yearByYear,yearByYearAdvanced,career,careerAdvanced])`, 7000, false, 3600000);
@@ -9006,7 +9028,89 @@ async function openPlayerReference(sport, playerId, name, teamAbbr = '') {
 function closePlayerReference() {
   const modal = document.getElementById('playerRefModal');
   if (modal) modal.classList.add('hidden');
+  syncBodyScrollLock();
 }
+
+const MODAL_SCROLL_LOCK_IDS = [
+  'gameCenterModal',
+  'teamHubModal',
+  'playerRefModal',
+  'universalSearchModal',
+  'logPlayModal',
+  'watchStreamModal',
+  'iosInstallModal',
+];
+
+let modalTouchStartY = 0;
+let modalTouchStartX = 0;
+
+function syncBodyScrollLock() {
+  const anyOpen = MODAL_SCROLL_LOCK_IDS.some(id => {
+    const el = document.getElementById(id);
+    return el && !el.classList.contains('hidden');
+  });
+
+  const htmlEl = document.documentElement;
+  const bodyEl = document.body;
+  if (!htmlEl || !bodyEl) return;
+
+  if (anyOpen) {
+    if (!bodyEl.classList.contains('modal-open')) {
+      const currentY = window.scrollY || window.pageYOffset || htmlEl.scrollTop || 0;
+      appState.lockedScrollY = currentY;
+      htmlEl.classList.add('modal-open');
+      bodyEl.classList.add('modal-open');
+      bodyEl.style.top = `-${currentY}px`;
+    }
+  } else if (bodyEl.classList.contains('modal-open')) {
+    const restoreY = appState.lockedScrollY || 0;
+    appState.lockedScrollY = 0;
+    htmlEl.classList.remove('modal-open');
+    bodyEl.classList.remove('modal-open');
+    bodyEl.style.top = '';
+    window.scrollTo(0, restoreY);
+  }
+}
+
+document.addEventListener('touchstart', (e) => {
+  if (!document.body.classList.contains('modal-open') || e.touches.length !== 1) return;
+  modalTouchStartY = e.touches[0].clientY;
+  modalTouchStartX = e.touches[0].clientX;
+}, { passive: true });
+
+document.addEventListener('touchmove', (e) => {
+  if (!document.body.classList.contains('modal-open') || e.touches.length !== 1) return;
+  const target = e.target;
+  if (!(target instanceof Element)) {
+    e.preventDefault();
+    return;
+  }
+
+  const dy = e.touches[0].clientY - modalTouchStartY;
+  const dx = e.touches[0].clientX - modalTouchStartX;
+  const horizEl = target.closest('.overflow-x-auto');
+  if (horizEl && Math.abs(dx) >= Math.abs(dy)) {
+    return;
+  }
+
+  const scrollEl = target.closest('.modal-scroll-body, textarea');
+  if (!scrollEl) {
+    e.preventDefault();
+    return;
+  }
+
+  const canScrollY = scrollEl.scrollHeight > scrollEl.clientHeight + 1;
+  if (!canScrollY) {
+    e.preventDefault();
+    return;
+  }
+
+  const atTop = scrollEl.scrollTop <= 0 && dy > 0;
+  const atBottom = scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 1 && dy < 0;
+  if (atTop || atBottom) {
+    e.preventDefault();
+  }
+}, { passive: false });
 
 /****************************************************************************
  * 11B. PWA INSTALLABILITY, SERVICE WORKER & OFFLINE INDICATOR
@@ -9046,11 +9150,13 @@ function updateOnlineStatusBanner() {
 function openIosInstallModal() {
   const modal = document.getElementById('iosInstallModal');
   if (modal) modal.classList.remove('hidden');
+  syncBodyScrollLock();
 }
 
 function closeIosInstallModal() {
   const modal = document.getElementById('iosInstallModal');
   if (modal) modal.classList.add('hidden');
+  syncBodyScrollLock();
 }
 
 async function triggerPwaInstall() {
