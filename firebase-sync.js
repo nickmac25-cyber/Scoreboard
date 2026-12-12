@@ -33,7 +33,8 @@ const OperationType = {
   WRITE: 'write',
 };
 
-const VALID_LEAGUES = ['NFL', 'NBA', 'NHL', 'NCAAF', 'NCAAM', 'MLB', 'EPL'];
+const VALID_LEAGUES = ['NFL', 'NBA', 'NHL', 'NCAAF', 'NCAAM', 'MLB', 'EPL', 'MMA', 'BOXING', 'F1', 'NASCAR'];
+const VALID_TABS = ['scoreboard', 'standings', 'stats', 'combat', 'cap', 'edges', 'news'];
 const VALID_BET_STATUSES = ['pending', 'win', 'loss', 'push'];
 
 let firebaseApp = null;
@@ -141,10 +142,24 @@ function buildSanitizedProfilePayload(rawProfile, uid, isCreate = false) {
 
   const primaryCableProvider = String(rawSp.primaryCableProvider || 'directv').slice(0, 64) || 'directv';
 
+  const hiddenTabs = [];
+  if (Array.isArray(prefs.hiddenTabs)) {
+    for (const t of prefs.hiddenTabs) {
+      const lower = String(t || '').toLowerCase();
+      if (VALID_TABS.includes(lower) && !hiddenTabs.includes(lower)) {
+        hiddenTabs.push(lower);
+      }
+    }
+  }
+
+  const timezone = String(prefs.timezone || 'America/New_York').trim().slice(0, 64) || 'America/New_York';
+
   const mutableFields = {
     name: String(rawProfile?.name || 'User 1').trim().slice(0, 28) || 'User 1',
     sportOrder,
     hiddenSports,
+    hiddenTabs,
+    timezone,
     favorites,
     strictLiveOnly: Boolean(prefs.strictLiveOnly),
     unitSize: Math.min(1000000, Math.max(1, Number(prefs.unitSize) || 100)),
@@ -409,6 +424,8 @@ async function hydrateFromCloud(authUser, showSyncedToast = false) {
       prefs: {
         sportOrder: data.sportOrder,
         hiddenSports: data.hiddenSports,
+        hiddenTabs: Array.isArray(data.hiddenTabs) ? data.hiddenTabs : [],
+        timezone: data.timezone || 'America/New_York',
         favorites: data.favorites,
         strictLiveOnly: Boolean(data.strictLiveOnly),
         unitSize: data.unitSize,
@@ -495,6 +512,8 @@ function attachLiveCloudListeners(uid) {
           prefs: {
             sportOrder: data.sportOrder,
             hiddenSports: data.hiddenSports,
+            hiddenTabs: Array.isArray(data.hiddenTabs) ? data.hiddenTabs : [],
+            timezone: data.timezone || 'America/New_York',
             favorites: data.favorites,
             strictLiveOnly: Boolean(data.strictLiveOnly),
             unitSize: data.unitSize,

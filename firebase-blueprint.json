@@ -60,11 +60,21 @@
         },
         "sportOrder": {
           "type": "array",
-          "description": "Ordered list of up to 7 supported league codes"
+          "description": "Ordered list of up to 11 supported league codes"
         },
         "hiddenSports": {
           "type": "array",
-          "description": "List of up to 7 league codes hidden outside Matchup Edges"
+          "description": "List of up to 11 league codes hidden outside Matchup Edges"
+        },
+        "hiddenTabs": {
+          "type": "array",
+          "description": "List of up to 7 navigation tab IDs hidden from top/bottom bars"
+        },
+        "timezone": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "IANA timezone ID or 'auto' for fight and game times (defaults to America/New_York)"
         },
         "favorites": {
           "type": "array",
@@ -111,6 +121,8 @@
         "name",
         "sportOrder",
         "hiddenSports",
+        "hiddenTabs",
+        "timezone",
         "favorites",
         "strictLiveOnly",
         "unitSize",
@@ -145,7 +157,7 @@
         },
         "sport": {
           "type": "string",
-          "enum": ["NFL", "NBA", "NHL", "NCAAF", "NCAAM", "MLB", "EPL"],
+          "enum": ["NFL", "NBA", "NHL", "NCAAF", "NCAAM", "MLB", "EPL", "MMA", "BOXING", "F1", "NASCAR"],
           "maxLength": 10,
           "description": "League code"
         },

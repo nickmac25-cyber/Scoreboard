@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gameplan-shell-v4';
+const CACHE_NAME = 'gameplan-shell-v5';
 const APP_SHELL_FILES = [
   './',
   './index.html',

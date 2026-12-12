@@ -99,11 +99,13 @@ service cloud.firestore {
     function isValidUserProfile(data, userId, profileId) {
       return data.keys().hasAll([
           'ownerId', 'profileId', 'name', 'sportOrder', 'hiddenSports',
+          'hiddenTabs', 'timezone',
           'favorites', 'strictLiveOnly', 'unitSize', 'density',
           'mobileCardMode', 'streamingPrefs', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'ownerId', 'profileId', 'name', 'sportOrder', 'hiddenSports',
+          'hiddenTabs', 'timezone',
           'favorites', 'strictLiveOnly', 'unitSize', 'density',
           'mobileCardMode', 'streamingPrefs', 'createdAt', 'updatedAt'
         ])
@@ -120,11 +122,17 @@ service cloud.firestore {
         && data.name.size() <= 28
         && data.sportOrder is list
         && data.sportOrder.size() >= 1
-        && data.sportOrder.size() <= 7
-        && data.sportOrder.hasOnly(['NFL', 'NBA', 'NHL', 'NCAAF', 'NCAAM', 'MLB', 'EPL'])
+        && data.sportOrder.size() <= 11
+        && data.sportOrder.hasOnly(['NFL', 'NBA', 'NHL', 'NCAAF', 'NCAAM', 'MLB', 'EPL', 'MMA', 'BOXING', 'F1', 'NASCAR'])
         && data.hiddenSports is list
-        && data.hiddenSports.size() <= 7
-        && data.hiddenSports.hasOnly(['NFL', 'NBA', 'NHL', 'NCAAF', 'NCAAM', 'MLB', 'EPL'])
+        && data.hiddenSports.size() <= 11
+        && data.hiddenSports.hasOnly(['NFL', 'NBA', 'NHL', 'NCAAF', 'NCAAM', 'MLB', 'EPL', 'MMA', 'BOXING', 'F1', 'NASCAR'])
+        && data.hiddenTabs is list
+        && data.hiddenTabs.size() <= 7
+        && data.hiddenTabs.hasOnly(['scoreboard', 'standings', 'stats', 'combat', 'cap', 'edges', 'news'])
+        && data.timezone is string
+        && data.timezone.size() >= 1
+        && data.timezone.size() <= 64
         && data.favorites is list
         && data.favorites.size() <= 50
         && (
@@ -180,7 +188,7 @@ service cloud.firestore {
         && data.date.size() >= 1
         && data.date.size() <= 32
         && data.sport is string
-        && data.sport in ['NFL', 'NBA', 'NHL', 'NCAAF', 'NCAAM', 'MLB', 'EPL']
+        && data.sport in ['NFL', 'NBA', 'NHL', 'NCAAF', 'NCAAM', 'MLB', 'EPL', 'MMA', 'BOXING', 'F1', 'NASCAR']
         && data.sport.size() <= 10
         && data.matchup is string
         && data.matchup.size() >= 1
@@ -251,9 +259,9 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'sportOrder', 'hiddenSports', 'favorites',
-            'strictLiveOnly', 'unitSize', 'density', 'mobileCardMode',
-            'streamingPrefs', 'updatedAt'
+            'name', 'sportOrder', 'hiddenSports', 'hiddenTabs', 'timezone',
+            'favorites', 'strictLiveOnly', 'unitSize', 'density',
+            'mobileCardMode', 'streamingPrefs', 'updatedAt'
           ]);
         allow delete: if isValidId(userId)
           && isValidId(profileId)
