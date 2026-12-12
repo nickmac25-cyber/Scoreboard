@@ -8,6 +8,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/11.4.0/firebase-auth.js';
 import {
   getFirestore,
+  initializeFirestore,
   doc,
   collection,
   query,
@@ -242,11 +243,15 @@ function notifyAuthStateUi() {
 
 async function testConnection() {
   if (!db) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    if (
+      error instanceof Error &&
+      (error.message.includes('the client is offline') || error.code === 'unavailable')
+    ) {
+      cloudState.lastError = null;
     }
   }
 }
@@ -861,7 +866,15 @@ async function initFirebaseSync() {
     });
     firebaseApp = initializeApp(cfg);
     auth = getAuth(firebaseApp);
-    db = getFirestore(firebaseApp, cfg.firestoreDatabaseId);
+    try {
+      db = initializeFirestore(
+        firebaseApp,
+        { experimentalAutoDetectLongPolling: true },
+        cfg.firestoreDatabaseId,
+      );
+    } catch (_e) {
+      db = getFirestore(firebaseApp, cfg.firestoreDatabaseId);
+    }
     googleProvider = new GoogleAuthProvider();
     googleProvider.setCustomParameters({ prompt: 'select_account' });
 

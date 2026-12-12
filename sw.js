@@ -1,9 +1,9 @@
-const CACHE_NAME = 'gameplan-shell-v5';
+const CACHE_NAME = 'gameplan-shell-v8';
 const APP_SHELL_FILES = [
   './',
   './index.html',
-  './app.js',
-  './firebase-sync.js',
+  './app.js?v=8',
+  './firebase-sync.js?v=8',
   './manifest.webmanifest',
   './icon.svg',
   './pwa-192x192.png',
@@ -14,8 +14,17 @@ const APP_SHELL_FILES = [
 
 function getScopeUrls() {
   const base = self.registration?.scope || self.location.origin + '/';
-  return APP_SHELL_FILES.map((file) => new URL(file, base).pathname);
+  return APP_SHELL_FILES.map((file) => {
+    const u = new URL(file, base);
+    return u.pathname + u.search;
+  });
 }
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -59,7 +68,7 @@ self.addEventListener('fetch', (event) => {
         return res;
       })
       .catch(async () => {
-        const cached = await caches.match(req);
+        const cached = await caches.match(req, { ignoreSearch: true });
         if (cached) return cached;
         if (req.mode === 'navigate') {
           const fallbackPath = new URL('./index.html', self.registration?.scope || self.location.origin + '/').pathname;

@@ -399,7 +399,7 @@ let appState = {
   rawFetchedGames: [],
   games: [],
   combatCards: [],
-  combatLoading: false,
+  combatLoading: true,
   combatFilters: {
     promo: 'ALL',
     timeframe: 'upcoming',
@@ -482,6 +482,12 @@ let appState = {
   },
   sportChartInstance: null,
   momentumChartInstance: null,
+  lastChartSig: '',
+  dirtyViews: {
+    scoreboard: false,
+    gamesRebuild: false,
+    sportTabs: false,
+  },
   isInitialLoading: true,
   livePollTimer: null,
   isLivePollInFlight: false,
@@ -529,23 +535,49 @@ function sanitizeHiddenTabs(hidden) {
   return valid;
 }
 
+const validatedTimezoneCache = new Map([
+  ['America/New_York', 'America/New_York'],
+  ['auto', 'auto'],
+]);
+const intlFormatterCache = new Map();
+
+function getCachedDateTimeFormatter(cacheKey, locale, options) {
+  let fmt = intlFormatterCache.get(cacheKey);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, options);
+    intlFormatterCache.set(cacheKey, fmt);
+    if (intlFormatterCache.size > 48) {
+      const oldest = intlFormatterCache.keys().next().value;
+      if (oldest) intlFormatterCache.delete(oldest);
+    }
+  }
+  return fmt;
+}
+
 function sanitizeTimezone(tz) {
   const raw = String(tz || '').trim();
-  if (!raw || raw === 'America/New_York') return 'America/New_York';
-  if (raw === 'auto') return 'auto';
+  if (!raw) return 'America/New_York';
+  const cached = validatedTimezoneCache.get(raw);
+  if (cached) return cached;
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: raw }).format(new Date());
-    return raw.slice(0, 64);
+    getCachedDateTimeFormatter(`tzValid|${raw}`, 'en-US', { timeZone: raw }).format(Date.now());
+    const valid = raw.slice(0, 64);
+    validatedTimezoneCache.set(raw, valid);
+    return valid;
   } catch (_e) {
+    validatedTimezoneCache.set(raw, 'America/New_York');
     return 'America/New_York';
   }
 }
 
+let cachedAutoTimezone = null;
 function getResolvedTimezone(tzPref = appState.prefs?.timezone) {
   const clean = sanitizeTimezone(tzPref);
   if (clean === 'auto') {
+    if (cachedAutoTimezone) return cachedAutoTimezone;
     try {
-      return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York';
+      cachedAutoTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York';
+      return cachedAutoTimezone;
     } catch (_e) {
       return 'America/New_York';
     }
@@ -556,7 +588,8 @@ function getResolvedTimezone(tzPref = appState.prefs?.timezone) {
 function getUserTimezoneShortLabel(tzPref = appState.prefs?.timezone) {
   const resolved = getResolvedTimezone(tzPref);
   try {
-    const parts = new Intl.DateTimeFormat('en-US', { timeZone: resolved, timeZoneName: 'short' }).formatToParts(new Date());
+    const fmt = getCachedDateTimeFormatter(`tzShort|${resolved}`, 'en-US', { timeZone: resolved, timeZoneName: 'short' });
+    const parts = fmt.formatToParts(new Date());
     const tzName = parts.find(p => p.type === 'timeZoneName')?.value || '';
     if (resolved === 'America/New_York') return `NYC (${tzName || 'ET'})`;
     const city = resolved.split('/').pop().replace(/_/g, ' ');
@@ -573,27 +606,30 @@ function formatDateTimeInUserTz(dateInput, options = {}) {
   const tz = getResolvedTimezone();
   const { includeDate = true, includeTz = true } = options;
   try {
-    if (includeDate) {
-      const datePart = dt.toLocaleDateString('en-US', {
-        timeZone: tz,
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric',
-      });
-      const timePart = dt.toLocaleTimeString('en-US', {
+    const timeFmt = getCachedDateTimeFormatter(
+      `time|${tz}|${includeTz ? 1 : 0}`,
+      'en-US',
+      {
         timeZone: tz,
         hour: 'numeric',
         minute: '2-digit',
         ...(includeTz ? { timeZoneName: 'short' } : {}),
-      });
-      return `${datePart} · ${timePart}`;
+      }
+    );
+    if (includeDate) {
+      const dateFmt = getCachedDateTimeFormatter(
+        `date|${tz}`,
+        'en-US',
+        {
+          timeZone: tz,
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+        }
+      );
+      return `${dateFmt.format(dt)} · ${timeFmt.format(dt)}`;
     }
-    return dt.toLocaleTimeString('en-US', {
-      timeZone: tz,
-      hour: 'numeric',
-      minute: '2-digit',
-      ...(includeTz ? { timeZoneName: 'short' } : {}),
-    });
+    return timeFmt.format(dt);
   } catch (_e) {
     return dt.toLocaleString();
   }
@@ -684,16 +720,42 @@ function sanitizeStreamingPrefs(raw) {
   };
 }
 
-function getAllProviders(streamingPrefs = appState.prefs?.streamingPrefs) {
+let cachedStreamingCtxKey = '';
+let cachedStreamingCtx = null;
+
+function getStreamingResolutionContext(streamingPrefs = appState.prefs?.streamingPrefs) {
+  const rawPrimary = streamingPrefs?.primaryCableProvider || '';
+  const rawEnabled = Array.isArray(streamingPrefs?.enabledProviders) ? streamingPrefs.enabledProviders.join(',') : '';
+  const rawCustom = Array.isArray(streamingPrefs?.customProviders)
+    ? streamingPrefs.customProviders.map(c => `${c?.id || ''}:${c?.name || ''}:${c?.url || ''}`).join('|')
+    : '';
+  const cacheKey = `${rawPrimary}::${rawEnabled}::${rawCustom}`;
+  if (cachedStreamingCtx && cachedStreamingCtxKey === cacheKey) {
+    return cachedStreamingCtx;
+  }
   const sp = sanitizeStreamingPrefs(streamingPrefs);
-  return [...PROVIDER_CATALOG, ...sp.customProviders];
+  const allProviders = [...PROVIDER_CATALOG, ...sp.customProviders];
+  const byId = new Map(allProviders.map(p => [p.id, p]));
+  const enabledSet = new Set(sp.enabledProviders);
+  const primaryCable = byId.get(sp.primaryCableProvider) || byId.get('directv') || PROVIDER_CATALOG[0];
+  cachedStreamingCtxKey = cacheKey;
+  cachedStreamingCtx = {
+    sp,
+    allProviders,
+    byId,
+    enabledSet,
+    primaryCable,
+    cableIsEnabled: enabledSet.has(primaryCable.id),
+  };
+  return cachedStreamingCtx;
+}
+
+function getAllProviders(streamingPrefs = appState.prefs?.streamingPrefs) {
+  return getStreamingResolutionContext(streamingPrefs).allProviders;
 }
 
 function resolveWatchStreams(game, streamingPrefs = appState.prefs?.streamingPrefs) {
-  const sp = sanitizeStreamingPrefs(streamingPrefs);
-  const allProviders = getAllProviders(sp);
-  const byId = new Map(allProviders.map(p => [p.id, p]));
-  const enabledSet = new Set(sp.enabledProviders);
+  const { sp, allProviders, byId, enabledSet, primaryCable, cableIsEnabled } = getStreamingResolutionContext(streamingPrefs);
 
   const broadcastStr = String(game?.broadcast || 'TBD');
   const tokens = broadcastStr
@@ -723,9 +785,6 @@ function resolveWatchStreams(game, streamingPrefs = appState.prefs?.streamingPre
       matchedExclusives.push(p);
     }
   }
-
-  const primaryCable = byId.get(sp.primaryCableProvider) || byId.get('directv') || PROVIDER_CATALOG[0];
-  const cableIsEnabled = enabledSet.has(primaryCable.id);
 
   // Check if Sunday afternoon NFL game on FOX/CBS for Sunday Ticket option
   let isSundayAfternoonNfl = false;
@@ -963,15 +1022,30 @@ async function readProfilesFromIdb() {
   }
 }
 
-function saveProfilesToStorage() {
+let deferredBackupTimer = null;
+
+function flushDeferredLocalBackups() {
+  if (deferredBackupTimer) {
+    clearTimeout(deferredBackupTimer);
+    deferredBackupTimer = null;
+  }
+  writeCookiePrefs(appState.users, appState.activeUserId);
+  writeProfilesToIdb(appState.users, appState.activeUserId);
+}
+
+function saveProfilesToStorage(immediateBackups = false) {
   try {
     localStorage.setItem(STORAGE_KEYS.PROFILES, JSON.stringify(appState.users));
     if (appState.activeUserId) {
       localStorage.setItem(STORAGE_KEYS.ACTIVE_USER, appState.activeUserId);
     }
   } catch (_e) {}
-  writeCookiePrefs(appState.users, appState.activeUserId);
-  writeProfilesToIdb(appState.users, appState.activeUserId);
+  if (immediateBackups) {
+    flushDeferredLocalBackups();
+    return;
+  }
+  if (deferredBackupTimer) clearTimeout(deferredBackupTimer);
+  deferredBackupTimer = setTimeout(flushDeferredLocalBackups, 150);
 }
 
 function persistActiveUserProfile() {
@@ -1147,7 +1221,14 @@ function seedDemoBetsIfEmpty(forceToast = false) {
 /****************************************************************************
  * 3. TTL CACHE & RESILIENT NETWORK FETCHING
  ****************************************************************************/
+const memoryApiCache = new Map();
+
 function getCachedResponse(key, ttlMs = CACHE_TTL_MS) {
+  const mem = memoryApiCache.get(key);
+  if (mem) {
+    if (Date.now() - mem.ts <= ttlMs) return mem.data;
+    memoryApiCache.delete(key);
+  }
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.CACHE);
     if (!raw) return null;
@@ -1155,6 +1236,7 @@ function getCachedResponse(key, ttlMs = CACHE_TTL_MS) {
     const entry = store[key];
     if (!entry) return null;
     if (Date.now() - entry.ts > ttlMs) return null;
+    memoryApiCache.set(key, entry);
     return entry.data;
   } catch (_e) {
     return null;
@@ -1162,12 +1244,24 @@ function getCachedResponse(key, ttlMs = CACHE_TTL_MS) {
 }
 
 function setCachedResponse(key, data) {
+  const entry = { ts: Date.now(), data };
+  memoryApiCache.set(key, entry);
+  if (memoryApiCache.size > 140) {
+    const oldest = memoryApiCache.keys().next().value;
+    if (oldest) memoryApiCache.delete(oldest);
+  }
   try {
+    const serializedData = JSON.stringify(data);
+    // Avoid blocking main thread or overflowing localStorage with huge full-season payloads
+    if (serializedData.length > 95000) return;
     const raw = localStorage.getItem(STORAGE_KEYS.CACHE);
     const store = raw ? JSON.parse(raw) : {};
-    store[key] = { ts: Date.now(), data };
+    store[key] = entry;
     const keys = Object.keys(store);
-    if (keys.length > 75) delete store[keys[0]];
+    while (keys.length > 40) {
+      const k = keys.shift();
+      delete store[k];
+    }
     localStorage.setItem(STORAGE_KEYS.CACHE, JSON.stringify(store));
   } catch (_e) {}
 }
@@ -1184,7 +1278,7 @@ async function safeFetchJson(url, timeoutMs = 7000, bypassCache = false, ttlMs =
       const res = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
       clearTimeout(timer);
       if ((res.status === 503 || res.status === 429) && attempt === 0) {
-        await new Promise(r => setTimeout(r, 350));
+        await new Promise(r => setTimeout(r, res.status === 429 ? 700 : 350));
         continue;
       }
       if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
@@ -1216,7 +1310,8 @@ function toLocalIsoDate(dateInput) {
   const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
   if (isNaN(d.getTime())) return formatLocalIsoOffset(0);
   try {
-    return d.toLocaleDateString('en-CA', { timeZone: getResolvedTimezone() });
+    const tz = getResolvedTimezone();
+    return getCachedDateTimeFormatter(`iso|${tz}`, 'en-CA', { timeZone: tz }).format(d);
   } catch (_e) {
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -2238,16 +2333,20 @@ function parseEspnRacingEvent(event, sport) {
   }
 }
 
-async function fetchRacingScoreboards(forceRefresh = false) {
+async function fetchRacingScoreboards(forceRefresh = false, includeFullSeason = false) {
   const year = new Date().getFullYear();
   const requests = [
     { sport: 'F1', url: ESPN_ENDPOINTS.F1.scoreboard },
-    { sport: 'F1', url: `${ESPN_ENDPOINTS.F1.scoreboard}?dates=${year}` },
     { sport: 'NASCAR', url: ESPN_ENDPOINTS.NASCAR.scoreboard },
-    { sport: 'NASCAR', url: `${ESPN_ENDPOINTS.NASCAR.scoreboard}?dates=${year}` },
   ];
+  if (includeFullSeason) {
+    requests.push(
+      { sport: 'F1', url: `${ESPN_ENDPOINTS.F1.scoreboard}?dates=${year}` },
+      { sport: 'NASCAR', url: `${ESPN_ENDPOINTS.NASCAR.scoreboard}?dates=${year}` },
+    );
+  }
   const results = await Promise.all(
-    requests.map(r => safeFetchJson(r.url, 6500, forceRefresh, 5 * 60 * 1000).then(res => ({ sport: r.sport, res })))
+    requests.map(r => safeFetchJson(r.url, 5500, forceRefresh, 5 * 60 * 1000).then(res => ({ sport: r.sport, res })))
   );
 
   const byEventKey = new Map();
@@ -2569,87 +2668,7 @@ function buildScoreboardCombatGame(card) {
   };
 }
 
-async function fetchCombatScheduleData(forceRefresh = false) {
-  appState.combatLoading = true;
-  const curYear = new Date().getFullYear();
-  const nextYear = curYear + 1;
-  const dayQueries = [-1, 0, 1, 2, 3].map(off => formatLocalIsoOffset(off));
-
-  const [
-    ufcNow,
-    ufcSeason,
-    pflSeason,
-    boxNext,
-    boxPast,
-    boxSeason,
-    ...dayResults
-  ] = await Promise.all([
-    safeFetchJson(ESPN_ENDPOINTS.MMA.scoreboard, 6500, forceRefresh, 3 * 60 * 1000),
-    safeFetchJson(`${ESPN_ENDPOINTS.MMA.scoreboard}?dates=${curYear}`, 7000, forceRefresh, 10 * 60 * 1000),
-    safeFetchJson(`${ESPN_ENDPOINTS.MMA.pflScoreboard}?dates=${curYear}`, 7000, forceRefresh, 15 * 60 * 1000),
-    safeFetchJson(ESPN_ENDPOINTS.BOXING.nextEvents, 6500, forceRefresh, 10 * 60 * 1000),
-    safeFetchJson(ESPN_ENDPOINTS.BOXING.pastEvents, 6500, forceRefresh, 15 * 60 * 1000),
-    safeFetchJson(`${ESPN_ENDPOINTS.BOXING.seasonEvents}&s=${curYear}`, 7000, forceRefresh, 15 * 60 * 1000),
-    ...dayQueries.map(dIso =>
-      safeFetchJson(`${SPORTSDB_API_BASE}/eventsday.php?d=${dIso}&s=Fighting`, 6000, forceRefresh, 10 * 60 * 1000)
-    ),
-  ]);
-
-  // Also grab early next-year UFC/Boxing if near December
-  const extraPromises = [];
-  if (new Date().getMonth() >= 10) {
-    extraPromises.push(safeFetchJson(`${ESPN_ENDPOINTS.MMA.scoreboard}?dates=${nextYear}`, 6000, forceRefresh, 15 * 60 * 1000));
-    extraPromises.push(safeFetchJson(`${ESPN_ENDPOINTS.BOXING.seasonEvents}&s=${nextYear}`, 6000, forceRefresh, 15 * 60 * 1000));
-  }
-  const extraResults = extraPromises.length ? await Promise.all(extraPromises) : [];
-
-  const cardsMap = new Map();
-  const ingestMmaList = (res, promo) => {
-    if (!res?.ok || !Array.isArray(res.data?.events)) return;
-    for (const ev of res.data.events) {
-      const card = parseEspnMmaEventCard(ev, promo);
-      if (card && card.bouts.length > 0) {
-        const existing = cardsMap.get(card.id);
-        if (!existing || card.bouts.length >= existing.bouts.length) {
-          cardsMap.set(card.id, card);
-        }
-      }
-    }
-  };
-
-  ingestMmaList(ufcSeason, 'UFC');
-  ingestMmaList(ufcNow, 'UFC');
-  ingestMmaList(pflSeason, 'PFL');
-  if (extraResults[0]) ingestMmaList(extraResults[0], 'UFC');
-
-  const espnMmaDates = new Set(
-    Array.from(cardsMap.values()).map(c => `${c.promotion}:${toLocalIsoDate(c.dateIso)}`)
-  );
-
-  const ingestBoxingList = (res) => {
-    const list = res?.data?.events;
-    if (!res?.ok || !Array.isArray(list)) return;
-    for (const ev of list) {
-      const card = parseTheSportsDbBoxingCard(ev);
-      if (!card) continue;
-      // Avoid duplicating UFC/PFL events already parsed with rich multi-bout cards from ESPN
-      if (card.sport === 'MMA' && espnMmaDates.has(`${card.promotion}:${toLocalIsoDate(card.dateIso)}`)) {
-        continue;
-      }
-      if (!cardsMap.has(card.id)) {
-        cardsMap.set(card.id, card);
-      }
-    }
-  };
-
-  ingestBoxingList(boxNext);
-  ingestBoxingList(boxPast);
-  ingestBoxingList(boxSeason);
-  if (extraResults[1]) ingestBoxingList(extraResults[1]);
-  for (const dr of dayResults) {
-    ingestBoxingList(dr);
-  }
-
+function finalizeCombatCardsCollection(cardsMap) {
   const nowMs = Date.now();
   const minMs = nowMs - 30 * 24 * 3600 * 1000;
   const maxMs = nowMs + 120 * 24 * 3600 * 1000;
@@ -2665,9 +2684,116 @@ async function fetchCombatScheduleData(forceRefresh = false) {
     if (a.state === 'post') return new Date(b.dateIso) - new Date(a.dateIso);
     return new Date(a.dateIso) - new Date(b.dateIso);
   });
+  return cards;
+}
+
+function mergeCombatCardsResults({ mmaBatches = [], boxingBatches = [], baseCards = [] }) {
+  const cardsMap = new Map();
+  for (const existing of baseCards) {
+    cardsMap.set(existing.id, existing);
+  }
+  for (const { res, promo } of mmaBatches) {
+    if (!res?.ok || !Array.isArray(res.data?.events)) continue;
+    for (const ev of res.data.events) {
+      const card = parseEspnMmaEventCard(ev, promo);
+      if (card && card.bouts.length > 0) {
+        const existing = cardsMap.get(card.id);
+        if (!existing || card.bouts.length >= existing.bouts.length) {
+          cardsMap.set(card.id, card);
+        }
+      }
+    }
+  }
+  const espnMmaDates = new Set(
+    Array.from(cardsMap.values()).map(c => `${c.promotion}:${toLocalIsoDate(c.dateIso)}`)
+  );
+  for (const res of boxingBatches) {
+    const list = res?.data?.events;
+    if (!res?.ok || !Array.isArray(list)) continue;
+    for (const ev of list) {
+      const card = parseTheSportsDbBoxingCard(ev);
+      if (!card) continue;
+      if (card.sport === 'MMA' && espnMmaDates.has(`${card.promotion}:${toLocalIsoDate(card.dateIso)}`)) {
+        continue;
+      }
+      if (!cardsMap.has(card.id)) {
+        cardsMap.set(card.id, card);
+      }
+    }
+  }
+  return finalizeCombatCardsCollection(cardsMap);
+}
+
+async function fetchCombatScheduleFast(forceRefresh = false) {
+  appState.combatLoading = true;
+  const [ufcNow, pflNow, boxNext] = await Promise.all([
+    safeFetchJson(ESPN_ENDPOINTS.MMA.scoreboard, 5000, forceRefresh, 3 * 60 * 1000),
+    safeFetchJson(ESPN_ENDPOINTS.MMA.pflScoreboard, 5000, forceRefresh, 5 * 60 * 1000),
+    safeFetchJson(ESPN_ENDPOINTS.BOXING.nextEvents, 5000, forceRefresh, 10 * 60 * 1000),
+  ]);
+  const cards = mergeCombatCardsResults({
+    mmaBatches: [{ res: ufcNow, promo: 'UFC' }, { res: pflNow, promo: 'PFL' }],
+    boxingBatches: [boxNext],
+    baseCards: appState.combatCards || [],
+  });
+  appState.combatCards = cards;
+  if (cards.length > 0) {
+    appState.combatLoading = false;
+  }
+  if (appState.activeMainView === 'combat') renderCombatView();
+  return cards;
+}
+
+async function fetchCombatScheduleData(forceRefresh = false, includeFullSeason = true) {
+  if (!includeFullSeason) {
+    return fetchCombatScheduleFast(forceRefresh);
+  }
+  appState.combatLoading = appState.combatCards.length === 0;
+  const curYear = new Date().getFullYear();
+  const nextYear = curYear + 1;
+
+  const mmaPromises = [
+    safeFetchJson(`${ESPN_ENDPOINTS.MMA.scoreboard}?dates=${curYear}`, 6500, forceRefresh, 10 * 60 * 1000).then(res => ({ res, promo: 'UFC' })),
+    safeFetchJson(`${ESPN_ENDPOINTS.MMA.pflScoreboard}?dates=${curYear}`, 6500, forceRefresh, 15 * 60 * 1000).then(res => ({ res, promo: 'PFL' })),
+  ];
+  if (new Date().getMonth() >= 10) {
+    mmaPromises.push(
+      safeFetchJson(`${ESPN_ENDPOINTS.MMA.scoreboard}?dates=${nextYear}`, 6500, forceRefresh, 15 * 60 * 1000).then(res => ({ res, promo: 'UFC' }))
+    );
+  }
+
+  // Space out TheSportsDB requests gently to avoid 429 rate-limit responses on free key=123
+  const fetchThrottledBoxing = async () => {
+    const out = [];
+    const urls = [
+      ESPN_ENDPOINTS.BOXING.nextEvents,
+      ESPN_ENDPOINTS.BOXING.pastEvents,
+      `${ESPN_ENDPOINTS.BOXING.seasonEvents}&s=${curYear}`,
+    ];
+    if (new Date().getMonth() >= 10) {
+      urls.push(`${ESPN_ENDPOINTS.BOXING.seasonEvents}&s=${nextYear}`);
+    }
+    for (let i = 0; i < urls.length; i++) {
+      if (i > 0) await new Promise(r => setTimeout(r, 450));
+      out.push(await safeFetchJson(urls[i], 5500, forceRefresh, 15 * 60 * 1000));
+    }
+    return out;
+  };
+
+  const [mmaBatches, boxingBatches] = await Promise.all([
+    Promise.all(mmaPromises),
+    fetchThrottledBoxing(),
+  ]);
+
+  const cards = mergeCombatCardsResults({
+    mmaBatches,
+    boxingBatches,
+    baseCards: appState.combatCards || [],
+  });
 
   appState.combatCards = cards;
   appState.combatLoading = false;
+  if (appState.activeMainView === 'combat') renderCombatView();
   return cards;
 }
 
@@ -2847,6 +2973,33 @@ function finalizeGamesList(rawGames) {
   }
 
   const withDates = combined.map(g => ({ ...g, localDate: getGameLocalIsoDate(g) }));
+
+  // Build O(1) schedule lookup for back-to-back detection instead of O(N^2) scanning
+  const restIndex = new Map();
+  for (const g of withDates) {
+    if (g.sport !== 'NBA' && g.sport !== 'NHL' && g.sport !== 'NCAAM') continue;
+    const dateKey = g.localDate;
+    if (!dateKey) continue;
+    const addTeam = (rawAbbr) => {
+      const upper = String(rawAbbr || '').toUpperCase();
+      if (!upper) return;
+      const aliases = TEAM_ABBR_ALIASES[upper] || [upper];
+      for (const a of aliases) {
+        const k = `${g.sport}|${dateKey}|${a}`;
+        let ids = restIndex.get(k);
+        if (!ids) {
+          ids = [];
+          restIndex.set(k, ids);
+        }
+        ids.push(g.id);
+      }
+    };
+    addTeam(g.away?.abbr);
+    addTeam(g.home?.abbr);
+  }
+  withDates._restIndex = restIndex;
+  withDates._prevIsoCache = new Map();
+
   const evaluated = withDates.map(g => evaluateExpertMatchupEdge(g, withDates));
 
   const stateOrder = { in: 0, pre: 1, post: 2 };
@@ -2861,19 +3014,27 @@ function finalizeGamesList(rawGames) {
 
 function rebuildGamesForActiveUser() {
   if (appState.isInitialLoading) return;
+  appState.dirtyViews.gamesRebuild = false;
   appState.games = finalizeGamesList(appState.rawFetchedGames || []);
+}
+
+function flushPendingGameRebuildIfNeeded() {
+  if (appState.dirtyViews?.gamesRebuild) {
+    rebuildGamesForActiveUser();
+    appState.dirtyViews.scoreboard = true;
+  }
 }
 
 async function syncAllData(forceRefresh = false) {
   const syncIcon = document.getElementById('syncIcon');
   if (syncIcon) syncIcon.classList.add('animate-spin');
 
-  // Wave 1: Standings + Yesterday/Today/Tomorrow team scoreboards + Racing + Combat for fast ESPN-like paint
-  await Promise.all(
+  // Wave 1 (Fast First Paint): Standings + Today Scoreboards + Fast Racing + Fast Combat ALL in parallel
+  const wave1StandingsPromise = Promise.all(
     STANDINGS_SPORTS.map(async (s) => {
       const url = ESPN_ENDPOINTS[s]?.standings;
       if (!url) return;
-      const res = await safeFetchJson(url, 5500, forceRefresh);
+      const res = await safeFetchJson(url, 4500, forceRefresh);
       if (res.ok) {
         const parsed = parseEspnStandings(res.data, s);
         Object.assign(appState.standingsMap, parsed.map);
@@ -2884,18 +3045,15 @@ async function syncAllData(forceRefresh = false) {
     })
   );
 
-  const wave1Dates = [
-    { bucket: 'yesterday', ymd: formatYYYYMMDD(-1) },
-    { bucket: 'today', ymd: formatYYYYMMDD(0) },
-    { bucket: 'tomorrow', ymd: formatYYYYMMDD(1) },
-  ];
-  const [wave1Games, racingGames, combatCards] = await Promise.all([
+  const wave1Dates = [{ bucket: 'today', ymd: formatYYYYMMDD(0) }];
+  const [wave1Games, racingFast, combatFast] = await Promise.all([
     fetchScoreboardDates(wave1Dates, forceRefresh),
-    fetchRacingScoreboards(forceRefresh),
-    fetchCombatScheduleData(forceRefresh),
+    fetchRacingScoreboards(forceRefresh, false),
+    fetchCombatScheduleFast(forceRefresh),
+    Promise.race([wave1StandingsPromise, new Promise(r => setTimeout(r, 1400))]),
   ]);
 
-  const combatScoreboardGames = combatCards
+  const mapCombatForBoard = (cards) => cards
     .filter(c => {
       const diffDays = (new Date(c.dateIso).getTime() - Date.now()) / (24 * 3600 * 1000);
       return c.state === 'in' || (diffDays >= -2 && diffDays <= 14);
@@ -2905,7 +3063,7 @@ async function syncAllData(forceRefresh = false) {
 
   const seenIds = new Set();
   const dedupedWave1 = [];
-  for (const g of [...wave1Games, ...racingGames, ...combatScoreboardGames]) {
+  for (const g of [...wave1Games, ...racingFast, ...mapCombatForBoard(combatFast)]) {
     if (!seenIds.has(g.id)) {
       seenIds.add(g.id);
       dedupedWave1.push(g);
@@ -2921,25 +3079,31 @@ async function syncAllData(forceRefresh = false) {
 
   renderAll();
   scheduleLivePolling();
-  hydrateCoreOddsForUpcoming(dedupedWave1).then(() => {
-    appState.games = finalizeGamesList(appState.rawFetchedGames || dedupedWave1);
-    renderAll();
-  });
 
-  // Wave 2: Days +2..+6 + News/Transactions + Teams Directory in background
-  const wave2Dates = [2, 3, 4, 5, 6].map(offset => ({ bucket: 'upcoming', ymd: formatYYYYMMDD(offset) }));
+  // Wave 2 (Background): Yesterday/Tomorrow/Upcoming + Full Season Combat/Racing + News + Teams + Odds
+  const wave2Dates = [
+    { bucket: 'yesterday', ymd: formatYYYYMMDD(-1) },
+    { bucket: 'tomorrow', ymd: formatYYYYMMDD(1) },
+    ...[2, 3, 4, 5, 6].map(offset => ({ bucket: 'upcoming', ymd: formatYYYYMMDD(offset) })),
+  ];
+
   Promise.all([
     fetchScoreboardDates(wave2Dates, forceRefresh),
+    fetchRacingScoreboards(forceRefresh, true),
+    fetchCombatScheduleData(forceRefresh, true),
     fetchAllSportsNews(forceRefresh),
     fetchLeagueTeamsDirectory(),
-  ]).then(async ([wave2Games]) => {
-    const merged = [...dedupedWave1];
-    for (const g of wave2Games) {
-      if (!seenIds.has(g.id)) {
-        seenIds.add(g.id);
-        merged.push(g);
+  ]).then(async ([wave2Games, racingFull, combatFull]) => {
+    const mergedMap = new Map();
+    for (const g of (appState.rawFetchedGames || dedupedWave1)) {
+      mergedMap.set(g.id, g);
+    }
+    for (const g of [...wave2Games, ...racingFull, ...mapCombatForBoard(combatFull)]) {
+      if (!mergedMap.has(g.id) || (g.isRacing && (g.racingStandings?.length || 0) > (mergedMap.get(g.id)?.racingStandings?.length || 0))) {
+        mergedMap.set(g.id, g);
       }
     }
+    const merged = Array.from(mergedMap.values());
     await hydrateCoreOddsForUpcoming(merged);
     appState.rawFetchedGames = merged;
     appState.games = finalizeGamesList(merged);
@@ -3045,9 +3209,13 @@ function applyScoreboardIncrementalUpdate(changedIds, prevLiveSig) {
 
   if (appState.activeMainView === 'edges') {
     renderEdgesView();
+    appState.dirtyViews.scoreboard = true;
     return;
   }
-  if (appState.activeMainView !== 'scoreboard') return;
+  if (appState.activeMainView !== 'scoreboard') {
+    appState.dirtyViews.scoreboard = true;
+    return;
+  }
 
   const gameMap = new Map(appState.games.map(g => [g.id, g]));
   const favGrid = document.getElementById('myTeamsGrid');
@@ -3473,16 +3641,32 @@ function detectRestMismatch(game, allGames) {
   if (!allGames || allGames.length === 0 || (game.sport !== 'NBA' && game.sport !== 'NHL' && game.sport !== 'NCAAM')) {
     return null;
   }
-  const gameDate = new Date(game.localDate + 'T12:00:00');
-  const prevDate = new Date(gameDate.getTime() - 24 * 3600 * 1000);
-  const prevIso = toLocalIsoDate(prevDate);
+  let prevIso = allGames._prevIsoCache?.get(game.localDate);
+  if (!prevIso) {
+    const gameDate = new Date(game.localDate + 'T12:00:00');
+    const prevDate = new Date(gameDate.getTime() - 24 * 3600 * 1000);
+    prevIso = toLocalIsoDate(prevDate);
+    if (allGames._prevIsoCache) allGames._prevIsoCache.set(game.localDate, prevIso);
+  }
 
-  const playedYesterday = (teamAbbr) => allGames.some(
-    g => g.id !== game.id &&
-      g.sport === game.sport &&
-      getGameLocalIsoDate(g) === prevIso &&
-      (teamAbbrMatches(g.away.abbr, teamAbbr) || teamAbbrMatches(g.home.abbr, teamAbbr))
-  );
+  const restIndex = allGames._restIndex;
+  const playedYesterday = restIndex
+    ? (teamAbbr) => {
+        const upper = String(teamAbbr || '').toUpperCase();
+        if (!upper) return false;
+        const ids = restIndex.get(`${game.sport}|${prevIso}|${upper}`);
+        if (!ids) return false;
+        for (let i = 0; i < ids.length; i++) {
+          if (ids[i] !== game.id) return true;
+        }
+        return false;
+      }
+    : (teamAbbr) => allGames.some(
+        g => g.id !== game.id &&
+          g.sport === game.sport &&
+          (g.localDate || getGameLocalIsoDate(g)) === prevIso &&
+          (teamAbbrMatches(g.away.abbr, teamAbbr) || teamAbbrMatches(g.home.abbr, teamAbbr))
+      );
 
   const awayB2B = playedYesterday(game.away.abbr);
   const homeB2B = playedYesterday(game.home.abbr);
@@ -3834,17 +4018,22 @@ function getPinnedFavoriteMatchups() {
   return matchups;
 }
 
-function renderAll() {
+function renderAll(options = {}) {
   renderLiveTicker();
-  renderDateStrip();
-  renderScoreboard();
+  if (appState.activeMainView === 'scoreboard' || options.forceScoreboard) {
+    renderDateStrip();
+    renderScoreboard();
+    appState.dirtyViews.scoreboard = false;
+  } else {
+    appState.dirtyViews.scoreboard = true;
+  }
   if (appState.activeMainView === 'stats') renderStatsView();
   if (appState.activeMainView === 'combat') renderCombatView();
   if (appState.activeMainView === 'cap') renderCapView();
   if (appState.activeMainView === 'edges') renderEdgesView();
   if (appState.activeMainView === 'standings') renderStandingsView();
   if (appState.activeMainView === 'news') renderNewsView();
-  if (appState.activeMainView === 'settings') renderSettingsView();
+  if (appState.activeMainView === 'settings' && !options.skipSettings) renderSettingsView();
 }
 
 function renderLiveTicker() {
@@ -5904,6 +6093,7 @@ function openSearchModal() {
   const modal = document.getElementById('universalSearchModal');
   const input = document.getElementById('universalSearchInput');
   if (!modal || !input) return;
+  flushPendingGameRebuildIfNeeded();
   modal.classList.remove('hidden');
   syncBodyScrollLock();
   input.value = '';
@@ -6071,6 +6261,10 @@ function setCombatPromoFilter(promo) {
 
 function setCombatTimeframeFilter(tf) {
   appState.combatFilters.timeframe = tf || 'upcoming';
+  const sel = document.getElementById('combatTimeframeSelect');
+  if (sel && sel.value !== appState.combatFilters.timeframe) {
+    sel.value = appState.combatFilters.timeframe;
+  }
   renderCombatView();
 }
 
@@ -6084,7 +6278,7 @@ function setCombatSearchQuery(q) {
 }
 
 async function refreshCombatCards(forceRefresh = true) {
-  await fetchCombatScheduleData(forceRefresh);
+  await fetchCombatScheduleData(forceRefresh, true);
   rebuildGamesForActiveUser();
   renderAll();
   if (forceRefresh) showToast('Fight cards refreshed');
@@ -6136,10 +6330,15 @@ function renderCombatView() {
   });
 
   if (filtered.length === 0) {
+    const hasAnyCards = (appState.combatCards || []).length > 0;
     container.innerHTML = `
-      <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-10 text-center space-y-2">
-        <p class="text-sm font-bold text-white">No Fight Cards Match Current Filters</p>
-        <p class="text-xs text-slate-400">Switch promotion, timeframe, or clear your search query to see scheduled bouts.</p>
+      <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-10 text-center space-y-3">
+        <p class="text-sm font-bold text-white">${hasAnyCards ? 'No Fight Cards Match Current Filters' : 'No Scheduled Fight Cards Loaded Yet'}</p>
+        <p class="text-xs text-slate-400">${hasAnyCards ? 'Switch promotion, timeframe, or clear your search query to see scheduled bouts.' : 'Tap Retry to fetch the latest UFC, PFL, and Championship Boxing schedule.'}</p>
+        <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+          ${hasAnyCards && timeframe !== 'all' ? `<button type="button" onclick="setCombatTimeframeFilter('all')" class="px-3.5 py-1.5 rounded-lg bg-white text-slate-950 text-xs font-bold transition">Show All Scheduled &amp; Recent</button>` : ''}
+          <button type="button" onclick="refreshCombatCards(true)" class="px-3.5 py-1.5 rounded-lg bg-[#171f30] border border-[#28334a] text-emerald-400 text-xs font-bold transition">↻ Refresh Fights</button>
+        </div>
       </div>
     `;
     return;
@@ -6251,8 +6450,26 @@ function switchMainView(viewName, focusSection = null) {
     }
   });
 
+  if (normalizedView !== 'settings') {
+    flushPendingGameRebuildIfNeeded();
+    if (appState.dirtyViews.sportTabs) {
+      appState.dirtyViews.sportTabs = false;
+      renderSportTabsAllViews();
+    }
+  }
+
+  if (normalizedView === 'scoreboard' && appState.dirtyViews.scoreboard) {
+    renderDateStrip();
+    renderScoreboard();
+    appState.dirtyViews.scoreboard = false;
+  }
   if (normalizedView === 'stats') renderStatsView();
-  if (normalizedView === 'combat') renderCombatView();
+  if (normalizedView === 'combat') {
+    if (appState.combatCards.length === 0 && !appState.combatLoading) {
+      fetchCombatScheduleData(false, true);
+    }
+    renderCombatView();
+  }
   if (normalizedView === 'cap') renderCapView();
   if (normalizedView === 'edges') renderEdgesView();
   if (normalizedView === 'standings') renderStandingsView();
@@ -6629,13 +6846,18 @@ function switchUserProfile(userId) {
   renderHeaderUserSelect();
   updateHeaderRecordText();
   applyVisibleTabsUi();
-  renderSportTabsAllViews();
   populateSportSelects();
   populateTeamDropdown();
-  rebuildGamesForActiveUser();
-  renderAll();
   if (appState.activeMainView === 'settings') {
+    appState.dirtyViews.sportTabs = true;
+    appState.dirtyViews.gamesRebuild = true;
+    appState.dirtyViews.scoreboard = true;
+    renderLiveTicker();
     renderSettingsView();
+  } else {
+    renderSportTabsAllViews();
+    rebuildGamesForActiveUser();
+    renderAll({ skipSettings: true });
   }
   showToast(`Switched to ${target.name}`);
 }
@@ -6678,12 +6900,19 @@ function createNewUserProfile() {
   renderHeaderUserSelect();
   updateHeaderRecordText();
   applyVisibleTabsUi();
-  renderSportTabsAllViews();
   populateSportSelects();
   populateTeamDropdown();
-  rebuildGamesForActiveUser();
-  renderAll();
-  renderSettingsView();
+  if (appState.activeMainView === 'settings') {
+    appState.dirtyViews.sportTabs = true;
+    appState.dirtyViews.gamesRebuild = true;
+    appState.dirtyViews.scoreboard = true;
+    renderLiveTicker();
+    renderSettingsView();
+  } else {
+    renderSportTabsAllViews();
+    rebuildGamesForActiveUser();
+    renderAll({ skipSettings: true });
+  }
   showToast(`Created user: ${newUser.name}`);
 }
 
@@ -6717,7 +6946,10 @@ function saveRenameUserProfile(userId) {
   window.gamePlanCloud?.scheduleProfileSync?.(user, appState.activeUserId);
   renderHeaderUserSelect();
   renderSettingsUsers();
-  if (appState.activeMainView === 'settings') renderRecordView();
+  if (appState.activeMainView === 'settings') {
+    const profileNameEl = document.getElementById('recordProfileName');
+    if (profileNameEl) profileNameEl.textContent = cleanName;
+  }
   showToast(`Renamed to ${cleanName}`);
 }
 
@@ -6739,12 +6971,20 @@ function deleteUserProfile(userId) {
 
   renderHeaderUserSelect();
   updateHeaderRecordText();
-  renderSportTabsAllViews();
+  applyVisibleTabsUi();
   populateSportSelects();
   populateTeamDropdown();
-  rebuildGamesForActiveUser();
-  renderAll();
-  renderSettingsView();
+  if (appState.activeMainView === 'settings') {
+    appState.dirtyViews.sportTabs = true;
+    appState.dirtyViews.gamesRebuild = true;
+    appState.dirtyViews.scoreboard = true;
+    renderLiveTicker();
+    renderSettingsView();
+  } else {
+    renderSportTabsAllViews();
+    rebuildGamesForActiveUser();
+    renderAll({ skipSettings: true });
+  }
   showToast(`Deleted user ${removed.name}`);
 }
 
@@ -6845,10 +7085,17 @@ function toggleSportVisibility(sport) {
   syncActiveLeagueSelectionsToVisible();
   persistActiveUserProfile();
   renderSettingsSportOrder();
-  renderSportTabsAllViews();
+  renderSettingsFavorites();
   populateSportSelects();
   populateTeamDropdown();
-  renderAll();
+  if (appState.activeMainView === 'settings') {
+    appState.dirtyViews.sportTabs = true;
+    appState.dirtyViews.scoreboard = true;
+    renderLiveTicker();
+  } else {
+    renderSportTabsAllViews();
+    renderAll({ skipSettings: true });
+  }
 }
 
 function showAllSports() {
@@ -6856,10 +7103,17 @@ function showAllSports() {
   syncActiveLeagueSelectionsToVisible();
   persistActiveUserProfile();
   renderSettingsSportOrder();
-  renderSportTabsAllViews();
+  renderSettingsFavorites();
   populateSportSelects();
   populateTeamDropdown();
-  renderAll();
+  if (appState.activeMainView === 'settings') {
+    appState.dirtyViews.sportTabs = true;
+    appState.dirtyViews.scoreboard = true;
+    renderLiveTicker();
+  } else {
+    renderSportTabsAllViews();
+    renderAll({ skipSettings: true });
+  }
   showToast('All sports are now visible');
 }
 
@@ -6868,10 +7122,16 @@ function applyNewSportOrder(nextOrder) {
   syncActiveLeagueSelectionsToVisible();
   persistActiveUserProfile();
   renderSettingsSportOrder();
-  renderSportTabsAllViews();
   populateSportSelects();
   populateTeamDropdown();
-  renderAll();
+  if (appState.activeMainView === 'settings') {
+    appState.dirtyViews.sportTabs = true;
+    appState.dirtyViews.scoreboard = true;
+    renderRecordView();
+  } else {
+    renderSportTabsAllViews();
+    renderAll({ skipSettings: true });
+  }
 }
 
 function moveSportOrder(idx, delta) {
@@ -7089,12 +7349,19 @@ function applyImportedProfiles(mode) {
   renderHeaderUserSelect();
   updateHeaderRecordText();
   applyVisibleTabsUi();
-  renderSportTabsAllViews();
   populateSportSelects();
   populateTeamDropdown();
-  rebuildGamesForActiveUser();
-  renderAll();
-  renderSettingsView();
+  if (appState.activeMainView === 'settings') {
+    appState.dirtyViews.sportTabs = true;
+    appState.dirtyViews.gamesRebuild = true;
+    appState.dirtyViews.scoreboard = true;
+    renderLiveTicker();
+    renderSettingsView();
+  } else {
+    renderSportTabsAllViews();
+    rebuildGamesForActiveUser();
+    renderAll({ skipSettings: true });
+  }
   showToast(`Imported ${pending.users.length} user ${pending.users.length === 1 ? 'profile' : 'profiles'}`);
 }
 
@@ -7222,7 +7489,11 @@ function updatePrimaryCableProvider(providerId) {
   appState.prefs.streamingPrefs = sanitizeStreamingPrefs(sp);
   persistPrefs();
   renderSettingsStreamingProviders();
-  renderAll();
+  if (appState.activeMainView === 'settings') {
+    appState.dirtyViews.scoreboard = true;
+  } else {
+    renderAll({ skipSettings: true });
+  }
   const activeProv = getAllProviders(appState.prefs.streamingPrefs).find(p => p.id === providerId);
   showToast(`Primary TV set to ${activeProv?.name || providerId}`);
 }
@@ -7238,7 +7509,11 @@ function toggleStreamingProvider(providerId, checked) {
   sp.enabledProviders = Array.from(set);
   appState.prefs.streamingPrefs = sanitizeStreamingPrefs(sp);
   persistPrefs();
-  renderAll();
+  if (appState.activeMainView === 'settings') {
+    appState.dirtyViews.scoreboard = true;
+  } else {
+    renderAll({ skipSettings: true });
+  }
 }
 
 function addCustomStreamingProvider() {
@@ -7274,7 +7549,11 @@ function addCustomStreamingProvider() {
   urlInput.value = '';
   persistPrefs();
   renderSettingsStreamingProviders();
-  renderAll();
+  if (appState.activeMainView === 'settings') {
+    appState.dirtyViews.scoreboard = true;
+  } else {
+    renderAll({ skipSettings: true });
+  }
   showToast(`Added provider: ${name}`);
 }
 
@@ -7288,7 +7567,11 @@ function removeCustomStreamingProvider(customId) {
   appState.prefs.streamingPrefs = sanitizeStreamingPrefs(sp);
   persistPrefs();
   renderSettingsStreamingProviders();
-  renderAll();
+  if (appState.activeMainView === 'settings') {
+    appState.dirtyViews.scoreboard = true;
+  } else {
+    renderAll({ skipSettings: true });
+  }
 }
 
 function openSettingsDrawer(focusSection = null) {
@@ -7457,13 +7740,19 @@ function handleInstantSettingsChange() {
   const mobileModeEl = document.getElementById('mobileCardModeSelect');
   const tzEl = document.getElementById('userTimezoneSelect');
   const prevTz = appState.prefs.timezone;
+  const prevStrict = appState.prefs.strictLiveOnly;
+  const prevUnitSize = appState.prefs.unitSize;
   if (strictEl) appState.prefs.strictLiveOnly = strictEl.checked;
   if (unitEl) appState.prefs.unitSize = Math.max(1, parseFloat(unitEl.value) || 100);
   if (densityEl) appState.prefs.density = densityEl.value === 'compact' ? 'compact' : 'full';
   if (mobileModeEl) appState.prefs.mobileCardMode = mobileModeEl.value === 'full' ? 'full' : 'compressed';
   if (tzEl) appState.prefs.timezone = sanitizeTimezone(tzEl.value);
 
-  if (prevTz !== appState.prefs.timezone) {
+  const tzChanged = prevTz !== appState.prefs.timezone;
+  const strictChanged = prevStrict !== appState.prefs.strictLiveOnly;
+  const unitChanged = prevUnitSize !== appState.prefs.unitSize;
+
+  if (tzChanged) {
     // Recompute pre-game time labels & local date buckets under new timezone
     for (const g of (appState.rawFetchedGames || [])) {
       if (g.startTime) {
@@ -7482,8 +7771,17 @@ function handleInstantSettingsChange() {
   }
 
   persistPrefs();
-  rebuildGamesForActiveUser();
-  renderAll();
+
+  if (appState.activeMainView === 'settings') {
+    if (tzChanged || strictChanged) {
+      appState.dirtyViews.gamesRebuild = true;
+    }
+    appState.dirtyViews.scoreboard = true;
+    if (unitChanged) renderRecordView();
+  } else {
+    if (tzChanged || strictChanged) rebuildGamesForActiveUser();
+    renderAll({ skipSettings: !unitChanged });
+  }
   showToast('Preferences updated');
 }
 
@@ -7537,8 +7835,13 @@ function addSelectedFavoriteTeam() {
     persistPrefs();
     renderSettingsUsers();
     renderSettingsFavorites();
-    rebuildGamesForActiveUser();
-    renderAll();
+    if (appState.activeMainView === 'settings') {
+      appState.dirtyViews.gamesRebuild = true;
+      appState.dirtyViews.scoreboard = true;
+    } else {
+      rebuildGamesForActiveUser();
+      renderAll({ skipSettings: true });
+    }
     showToast(`Pinned ${meta.name}`);
   }
 }
@@ -7548,8 +7851,13 @@ function removeFavoriteTeam(idx) {
   persistPrefs();
   renderSettingsUsers();
   renderSettingsFavorites();
-  rebuildGamesForActiveUser();
-  renderAll();
+  if (appState.activeMainView === 'settings') {
+    appState.dirtyViews.gamesRebuild = true;
+    appState.dirtyViews.scoreboard = true;
+  } else {
+    rebuildGamesForActiveUser();
+    renderAll({ skipSettings: true });
+  }
 }
 
 function clearApiCacheAndSync() {
@@ -7853,9 +8161,24 @@ function renderRecordView() {
 function renderSportPerformanceChart(sportUnits) {
   const ctx = document.getElementById('sportPerformanceChart');
   if (!ctx || typeof Chart === 'undefined') return;
-  if (appState.sportChartInstance) appState.sportChartInstance.destroy();
   const labels = getOrderedSports();
   const values = labels.map(l => +(sportUnits[l] || 0).toFixed(2));
+  const sig = `${labels.join(',')}|${values.join(',')}`;
+
+  if (appState.sportChartInstance && appState.sportChartInstance.canvas === ctx) {
+    if (appState.lastChartSig === sig) return;
+    const chart = appState.sportChartInstance;
+    chart.data.labels = labels;
+    chart.data.datasets[0].data = values;
+    chart.data.datasets[0].backgroundColor = values.map(v => v >= 0 ? 'rgba(16, 185, 129, 0.75)' : 'rgba(244, 63, 94, 0.75)');
+    chart.data.datasets[0].borderColor = values.map(v => v >= 0 ? '#10b981' : '#f43f5e');
+    appState.lastChartSig = sig;
+    chart.update('none');
+    return;
+  }
+
+  if (appState.sportChartInstance) appState.sportChartInstance.destroy();
+  appState.lastChartSig = sig;
   appState.sportChartInstance = new Chart(ctx, {
     type: 'bar',
     data: {
@@ -7870,6 +8193,7 @@ function renderSportPerformanceChart(sportUnits) {
       }],
     },
     options: {
+      animation: false,
       responsive: true,
       maintainAspectRatio: false,
       plugins: { legend: { display: false } },
@@ -11046,7 +11370,20 @@ function detectPwaEnvironment() {
 
 function registerServiceWorker() {
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (refreshing) return;
+      try {
+        if (sessionStorage.getItem('gp_sw_reloaded_v8')) return;
+        sessionStorage.setItem('gp_sw_reloaded_v8', '1');
+      } catch (_e) {}
+      refreshing = true;
+      window.location.reload();
+    });
+    navigator.serviceWorker.register('./sw.js').then((reg) => {
+      if (reg?.waiting) reg.waiting.postMessage('SKIP_WAITING');
+      reg?.update?.().catch(() => {});
+    }).catch(() => {});
   }
 }
 
@@ -12401,8 +12738,11 @@ window.addEventListener('DOMContentLoaded', () => {
       }
     });
   }
+  window.addEventListener('pagehide', flushDeferredLocalBackups);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && Date.now() - appState.lastLivePollAt >= 30000) {
+    if (document.hidden) {
+      flushDeferredLocalBackups();
+    } else if (Date.now() - appState.lastLivePollAt >= 30000) {
       runLiveScorecardPoll();
     }
   });
