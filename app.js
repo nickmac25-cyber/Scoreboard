@@ -1762,6 +1762,7 @@ function parseEspnEvent(event, sport, dateBucket) {
       leaders,
       scoringPlays: [],
       recentPlays: [],
+      detailsHydrated: false,
       winProbabilitySeries: [],
       lastFiveGames: [],
       teamStats: [],
@@ -2022,13 +2023,14 @@ function mergeHydratedGameDetails(prevGame, freshGame) {
     'espnPredictorHome',
     'scoringPlays',
     'recentPlays',
+    'detailsHydrated',
     'teamStats',
     'boxscorePlayers',
     'lastFiveGames',
     'injuries',
   ];
   for (const k of detailKeys) {
-    if (prevGame[k] !== undefined && (merged[k] === undefined || (Array.isArray(merged[k]) && merged[k].length === 0))) {
+    if (prevGame[k] !== undefined && (merged[k] === undefined || (Array.isArray(merged[k]) && merged[k].length === 0) || merged[k] === false)) {
       merged[k] = prevGame[k];
     }
   }
@@ -2246,15 +2248,82 @@ async function hydrateGameDetails(gameId, bypassCache = false, silentIfUnchanged
     game.espnPredictorHome = Math.round(parseFloat(data.predictor.homeTeam.gameProjection));
   }
 
-  // Scoring Plays
+  const resolveEventTeamAbbr = (teamObj) => {
+    if (!teamObj) return '';
+    if (teamObj.abbreviation) return teamObj.abbreviation;
+    const tid = teamObj.id ? String(teamObj.id) : '';
+    if (tid) {
+      if (String(game.away?.id) === tid) return game.away.abbr;
+      if (String(game.home?.id) === tid) return game.home.abbr;
+    }
+    return '';
+  };
+
+  // Scoring Log (supports ESPN scoringPlays, plays[].scoringPlay, drives, and soccer keyEvents/details)
+  const extractedScoring = [];
   if (Array.isArray(data.scoringPlays) && data.scoringPlays.length > 0) {
-    game.scoringPlays = data.scoringPlays.map(sp => ({
-      period: sp.period?.displayValue || sp.clock?.displayValue ? `${sp.period?.displayValue || ''} ${sp.clock?.displayValue || ''}`.trim() : 'Score',
-      team: sp.team?.abbreviation || '',
-      text: sp.text || sp.type?.text || 'Scoring play',
-      awayScore: sp.awayScore ?? '-',
-      homeScore: sp.homeScore ?? '-',
-    }));
+    for (const sp of data.scoringPlays) {
+      extractedScoring.push({
+        period: `${sp.period?.displayValue || ''} ${sp.clock?.displayValue || ''}`.trim() || 'Score',
+        team: resolveEventTeamAbbr(sp.team),
+        text: sp.text || sp.type?.text || 'Scoring play',
+        awayScore: sp.awayScore ?? '-',
+        homeScore: sp.homeScore ?? '-',
+        points: Number(sp.scoreValue) || 0,
+      });
+    }
+  } else if (Array.isArray(data.plays) && data.plays.length > 0) {
+    for (const pl of data.plays) {
+      if (pl.scoringPlay === true || Number(pl.scoreValue) > 0) {
+        extractedScoring.push({
+          period: `${pl.period?.displayValue || ''} ${pl.clock?.displayValue || ''}`.trim() || 'Score',
+          team: resolveEventTeamAbbr(pl.team),
+          text: pl.text || pl.type?.text || 'Scoring play',
+          awayScore: pl.awayScore ?? '-',
+          homeScore: pl.homeScore ?? '-',
+          points: Number(pl.scoreValue) || 0,
+        });
+      }
+    }
+  } else if (Array.isArray(data.drives?.previous) || data.drives?.current) {
+    const allDrives = [...(data.drives.previous || [])];
+    if (data.drives.current) allDrives.push(data.drives.current);
+    for (const drv of allDrives) {
+      const drvTeam = resolveEventTeamAbbr(drv.team);
+      for (const pl of (drv.plays || [])) {
+        if (pl.scoringPlay === true) {
+          extractedScoring.push({
+            period: `${pl.period?.displayValue || ''} ${pl.clock?.displayValue || ''}`.trim() || 'Score',
+            team: resolveEventTeamAbbr(pl.team) || drvTeam,
+            text: pl.text || 'Scoring play',
+            awayScore: pl.awayScore ?? '-',
+            homeScore: pl.homeScore ?? '-',
+            points: Number(pl.scoreValue) || 0,
+          });
+        }
+      }
+    }
+  } else {
+    const soccerEvents = Array.isArray(data.keyEvents) && data.keyEvents.length > 0
+      ? data.keyEvents
+      : (data.header?.competitions?.[0]?.details || []);
+    for (const ev of soccerEvents) {
+      const typeTxt = (ev.type?.text || ev.text || '').toLowerCase();
+      if (ev.scoringPlay === true || typeTxt.includes('goal') || typeTxt.includes('penalty')) {
+        const scorer = ev.athletesInvolved?.[0]?.displayName || '';
+        extractedScoring.push({
+          period: ev.clock?.displayValue || `${ev.period?.displayValue || ''}`.trim() || 'Goal',
+          team: resolveEventTeamAbbr(ev.team),
+          text: ev.text || (scorer ? `Goal — ${scorer}` : 'Goal'),
+          awayScore: ev.awayScore ?? '-',
+          homeScore: ev.homeScore ?? '-',
+          points: 1,
+        });
+      }
+    }
+  }
+  if (extractedScoring.length > 0) {
+    game.scoringPlays = extractedScoring;
   }
 
   // Play-by-Play (Drives or Plays)
@@ -2263,11 +2332,11 @@ async function hydrateGameDetails(gameId, bypassCache = false, silentIfUnchanged
     const allDrives = [...(data.drives.previous || [])];
     if (data.drives.current) allDrives.push(data.drives.current);
     for (const drv of allDrives.slice(-3).reverse()) {
-      const drvTeam = drv.team?.abbreviation || '';
+      const drvTeam = resolveEventTeamAbbr(drv.team);
       for (const pl of (drv.plays || []).slice(-6).reverse()) {
         playsOut.push({
           period: `${pl.period?.displayValue || ''} ${pl.clock?.displayValue || ''}`.trim(),
-          team: drvTeam,
+          team: resolveEventTeamAbbr(pl.team) || drvTeam,
           text: pl.text || 'Play',
         });
       }
@@ -2276,12 +2345,13 @@ async function hydrateGameDetails(gameId, bypassCache = false, silentIfUnchanged
     for (const pl of data.plays.slice(-15).reverse()) {
       playsOut.push({
         period: `${pl.period?.displayValue || ''} ${pl.clock?.displayValue || ''}`.trim(),
-        team: pl.team?.abbreviation || '',
+        team: resolveEventTeamAbbr(pl.team),
         text: pl.text || pl.type?.text || 'Play',
       });
     }
   }
   if (playsOut.length > 0) game.recentPlays = playsOut.slice(0, 14);
+  game.detailsHydrated = true;
 
   // Team Stats Comparison
   if (data.boxscore?.teams?.length === 2) {
@@ -3763,6 +3833,7 @@ function openGameCenter(gameId) {
   appState.activeGameCenterId = gameId;
   appState.activeGameCenterTab = 'gamecast';
   appState.boxscoreTeamSide = 'away';
+  appState.gcShowAllScores = false;
 
   renderGameCenterHero(game);
   switchGameCenterTab('gamecast');
@@ -3835,6 +3906,15 @@ function setBoxscoreSide(side) {
   appState.boxscoreTeamSide = side;
   const game = appState.games.find(g => g.id === appState.activeGameCenterId);
   if (game) renderGameCenterBody(game);
+}
+
+function toggleGcScoreLogExpanded() {
+  appState.gcShowAllScores = !appState.gcShowAllScores;
+  const gcScroll = document.getElementById('gcScrollContainer') || document.getElementById('gcBodyContent');
+  const prevScroll = gcScroll ? gcScroll.scrollTop : 0;
+  const game = appState.games.find(g => g.id === appState.activeGameCenterId);
+  if (game) renderGameCenterBody(game);
+  if (gcScroll && prevScroll > 0) gcScroll.scrollTop = prevScroll;
 }
 
 function renderLiveFieldOrDiamondVisual(game) {
@@ -3955,27 +4035,53 @@ function renderGameCenterBody(game) {
       game.sport === 'NHL' ? `P${i + 1}` : game.sport === 'MLB' ? `${i + 1}` : game.sport === 'NCAAM' || game.sport === 'EPL' ? `${i + 1}H` : `Q${i + 1}`
     );
 
-    const scoringPlaysHtml = game.scoringPlays && game.scoringPlays.length > 0
+    const allScores = Array.isArray(game.scoringPlays) ? game.scoringPlays : [];
+    const reversedScores = [...allScores].reverse();
+    const showAllScores = Boolean(appState.gcShowAllScores);
+    const visibleScores = showAllScores ? reversedScores : reversedScores.slice(0, 8);
+    const showScoreLogCard = game.state === 'in' || allScores.length > 0;
+
+    const scoreLogHtml = showScoreLogCard
       ? `
-        <div class="bg-[#101520] border border-[#1e2738] rounded-xl p-4 space-y-2.5">
-          <div class="flex items-center justify-between">
-            <h4 class="text-xs font-bold text-white">Scoring Summary</h4>
-            <span class="text-[11px] font-mono text-slate-400 tabular-nums">${game.scoringPlays.length} plays</span>
+        <div class="bg-[#101520] border ${game.state === 'in' ? 'border-rose-500/35' : 'border-[#1e2738]'} rounded-xl p-4 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              ${game.state === 'in' ? '<span class="w-1.5 h-1.5 rounded-full bg-rose-500 live-dot"></span>' : ''}
+              <h4 class="text-xs font-bold text-white">Score Log</h4>
+            </div>
+            <span class="text-[11px] font-mono text-slate-400 tabular-nums">${allScores.length > 0 ? `${allScores.length} ${allScores.length === 1 ? 'score' : 'scores'}` : (game.state === 'in' ? 'Live' : '0 scores')}</span>
           </div>
-          <div class="divide-y divide-[#182030]">
-            ${game.scoringPlays.map(sp => `
-              <div class="py-2.5 flex items-start justify-between gap-3 text-xs">
-                <div class="flex items-start gap-2.5 min-w-0">
-                  ${renderTeamLogo(game.sport, sp.team || game.home.abbr, 'w-6 h-6 mt-0.5')}
-                  <div class="min-w-0">
-                    <div class="text-[11px] font-mono text-slate-400">${escapeHtml(sp.team)} · ${escapeHtml(sp.period)}</div>
-                    <p class="text-slate-200 mt-0.5 leading-snug">${escapeHtml(sp.text)}</p>
+          ${visibleScores.length > 0 ? `
+            <div class="divide-y divide-[#182030]">
+              ${visibleScores.map((sp, idx) => `
+                <div class="py-2.5 flex items-start justify-between gap-3 text-xs ${idx === 0 && game.state === 'in' ? 'bg-emerald-500/5 -mx-2 px-2 rounded-lg' : ''}">
+                  <div class="flex items-start gap-2.5 min-w-0">
+                    ${renderTeamLogo(game.sport, sp.team || game.home.abbr, 'w-6 h-6 mt-0.5')}
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-2 text-[11px] font-mono text-slate-400">
+                        <span class="font-bold text-slate-200">${escapeHtml(sp.team || 'SCORE')}</span>
+                        <span>·</span>
+                        <span>${escapeHtml(sp.period)}</span>
+                        ${sp.points > 0 ? `<span class="text-emerald-400 font-bold">+${sp.points}</span>` : ''}
+                      </div>
+                      <p class="text-slate-200 mt-0.5 leading-snug">${escapeHtml(sp.text)}</p>
+                    </div>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <span class="font-mono font-bold text-xs text-emerald-400 tabular-nums">${sp.awayScore}-${sp.homeScore}</span>
+                    <div class="text-[10px] font-mono text-slate-500">${escapeHtml(game.away.abbr)}-${escapeHtml(game.home.abbr)}</div>
                   </div>
                 </div>
-                <span class="font-mono font-bold text-xs text-emerald-400 shrink-0 tabular-nums">${sp.awayScore}-${sp.homeScore}</span>
-              </div>
-            `).join('')}
-          </div>
+              `).join('')}
+            </div>
+            ${reversedScores.length > 8 ? `
+              <button type="button" onclick="toggleGcScoreLogExpanded()" class="w-full py-2 rounded-lg bg-[#0c1018] hover:bg-[#171f30] border border-[#1e2738] text-[11px] font-semibold text-slate-300 hover:text-white transition">
+                ${showAllScores ? 'Show Latest 8 Scores' : `Show All ${reversedScores.length} Scores`}
+              </button>
+            ` : ''}
+          ` : `
+            <p class="text-xs text-slate-400 py-1">${!game.detailsHydrated && !game.isSample ? 'Loading live score log...' : 'No scores logged yet — updates live as teams score.'}</p>
+          `}
         </div>
       `
       : '';
@@ -4042,8 +4148,8 @@ function renderGameCenterBody(game) {
         </table>
       </div>
 
+      ${scoreLogHtml}
       ${playByPlayHtml}
-      ${scoringPlaysHtml}
     `;
     renderGameMomentumChart(game);
   } else if (tab === 'boxscore') {
